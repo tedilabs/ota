@@ -548,10 +548,10 @@ func renderAuthPretty(a domain.Authenticator) string {
 	b.WriteString("  status:   " + string(a.Status) + "\n")
 	b.WriteString("  provider: " + string(a.Provider) + "\n")
 	if !a.Created.IsZero() {
-		b.WriteString("  created:  " + a.Created.UTC().Format(time.RFC3339) + "\n")
+		b.WriteString("  created:  " + a.Created.In(shared.TZLocation()).Format(time.RFC3339) + "\n")
 	}
 	if !a.LastUpdated.IsZero() {
-		b.WriteString("  updated:  " + a.LastUpdated.UTC().Format(time.RFC3339) + "\n")
+		b.WriteString("  updated:  " + a.LastUpdated.In(shared.TZLocation()).Format(time.RFC3339) + "\n")
 	}
 	return b.String()
 }

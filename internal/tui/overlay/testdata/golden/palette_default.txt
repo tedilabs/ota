@@ -26,6 +26,7 @@
 │   :errors                                                │
 │   :healthcheck                                           │
 │   :apilog                                                │
+│   :tz                                                    │
 │   :debug                                                 │
 │   :help                                                  │
 │   :quit                                                  │

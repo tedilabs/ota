@@ -804,11 +804,11 @@ func renderAppPretty(a domain.App) string {
 	b.WriteString(shared.KVRow("status", string(a.Status), keyWidth))
 	b.WriteByte('\n')
 	if !a.Created.IsZero() {
-		b.WriteString(shared.KVRow("created", a.Created.UTC().Format(time.RFC3339), keyWidth))
+		b.WriteString(shared.KVRow("created", a.Created.In(shared.TZLocation()).Format(time.RFC3339), keyWidth))
 		b.WriteByte('\n')
 	}
 	if !a.LastUpdated.IsZero() {
-		b.WriteString(shared.KVRow("lastUpdated", a.LastUpdated.UTC().Format(time.RFC3339), keyWidth))
+		b.WriteString(shared.KVRow("lastUpdated", a.LastUpdated.In(shared.TZLocation()).Format(time.RFC3339), keyWidth))
 		b.WriteByte('\n')
 	}
 	return b.String()

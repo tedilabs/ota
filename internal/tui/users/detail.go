@@ -385,7 +385,8 @@ func formatTime(t *time.Time) string {
 	if t == nil || t.IsZero() {
 		return ""
 	}
-	return t.UTC().Format("2006-01-02 15:04:05Z")
+	// Respect the global TZ toggle (`z` key / `:tz` palette).
+	return t.In(shared.TZLocation()).Format("2006-01-02 15:04:05") + " " + shared.TZLabel()
 }
 
 func formatTimePtr(t *time.Time) string { return formatTime(t) }

@@ -5,6 +5,8 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
+
+	"github.com/tedilabs/ota/internal/tui/shared"
 )
 
 // PinTestEnvironment fixes the rendering profile so golden output is
@@ -13,9 +15,14 @@ import (
 //   - NO_COLOR=1 propagates to any code that branches on shared.MonochromeEnabled.
 //   - lipgloss.SetColorProfile(termenv.Ascii) forces every Style.Render to skip
 //     color sequences entirely (defense-in-depth even when StripANSI runs).
+//   - shared.SetTZ(TZUTC) pins the timezone toggle to UTC so timestamp
+//     goldens render the same shape regardless of the host's TZ — the
+//     `z` toggle's user-facing default stays Local; only tests force
+//     UTC.
 //
 // Call once from an init() at the top of each *_golden_test.go.
 func PinTestEnvironment() {
 	_ = os.Setenv("NO_COLOR", "1")
 	lipgloss.SetColorProfile(termenv.Ascii)
+	shared.SetTZ(shared.TZUTC)
 }

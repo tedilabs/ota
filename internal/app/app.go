@@ -1208,7 +1208,7 @@ func (m Model) View() string {
 		Profile:      m.profileLabel(),
 		Principal:    m.principalLogin,
 		Version:      version.Tag,
-		Timezone:     "UTC",
+		Timezone:     shared.TZLabel(),
 		RateLimit:    m.rateLimitState(),
 		Resource:     m.resourceLabel(),
 		Filter:          m.activeChildFilter(),
@@ -2051,7 +2051,7 @@ func (m Model) activeChildDividerRight() string {
 	if t.IsZero() {
 		return ""
 	}
-	stamp := "updated " + t.UTC().Format("15:04:05") + " UTC"
+	stamp := "updated " + shared.FormatStamp(t)
 	// #U10 v0.2.4 — append a refresh glyph while a fetch is in
 	// flight so operators see auto-refresh activity on slow nets.
 	if fs, ok := child.(FetchingStater); ok && fs.Fetching() {
@@ -2727,6 +2727,14 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if m.activeChildHasActions() {
 				return m, openActionMenuCmd()
 			}
+		case "z":
+			// Toggle the global timezone (local ↔ UTC). Affects the
+			// chrome's title bar label, the "updated …" stamp, and
+			// every screen's timestamp render. Boots to local; the
+			// toast confirms the new mode + label so the operator
+			// always sees both.
+			newMode := shared.ToggleTZ()
+			return m, toastCmdInfo("Timezone: " + newMode.String() + " (" + shared.TZLabel() + ")")
 		}
 	}
 	// Any key the App Shell didn't claim (j/k navigation, Shift+S sort,
@@ -2798,6 +2806,21 @@ func (m Model) handlePaletteKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return m, toastCmdInfo("API recorder unavailable")
 			}
 			return m, openAPIRecorderCmd()
+		case paletteCmdTimezone:
+			// `:tz` / `:timezone` toggles (no arg) or sets explicitly
+			// (`:tz utc` / `:tz local`). Same toast as the `z` key.
+			var mode shared.TZMode
+			switch arg {
+			case "utc":
+				mode = shared.TZUTC
+				shared.SetTZ(mode)
+			case "local":
+				mode = shared.TZLocal
+				shared.SetTZ(mode)
+			default:
+				mode = shared.ToggleTZ()
+			}
+			return m, toastCmdInfo("Timezone: " + mode.String() + " (" + shared.TZLabel() + ")")
 		case paletteCmdUnmask:
 			if child, ok := m.screens[m.active]; ok {
 				updated, c := child.Update(UnmaskFieldMsg{Field: arg})
@@ -3207,6 +3230,10 @@ const (
 	// paletteCmdScreen because the target is inferred from the
 	// list/detail cursor rather than typed on the palette.
 	paletteCmdXRay
+	// paletteCmdTimezone toggles between local and UTC — same as `z`.
+	// Arg may carry "local" / "utc" to force a specific mode instead
+	// of toggling.
+	paletteCmdTimezone
 )
 
 // UnmaskFieldMsg / MaskAllMsg are re-exported from the shared msgs
@@ -3254,6 +3281,12 @@ func resolvePaletteCommand(raw string) (kind paletteCmdKind, screen Screen, arg 
 		return paletteCmdAPILog, 0, "", true
 	case "xray", "x-ray", "x_ray":
 		return paletteCmdXRay, 0, "", true
+	case "tz", "timezone":
+		return paletteCmdTimezone, 0, "", true
+	case "tz local", "timezone local":
+		return paletteCmdTimezone, 0, "local", true
+	case "tz utc", "timezone utc":
+		return paletteCmdTimezone, 0, "utc", true
 	}
 	// Direct policy-type routes (issue #165). The verb arg field
 	// carries the canonical PolicyType so the App Shell can build a

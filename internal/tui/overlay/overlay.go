@@ -22,7 +22,7 @@ var paletteHints = []string{
 	":network-zones", ":authorization-servers", ":api-tokens", ":administrators",
 	":profile", ":search", ":filter", ":unmask", ":mask", ":raw",
 	":refresh", ":about", ":ratelimit", ":errors", ":healthcheck",
-	":apilog", ":debug", ":help", ":quit",
+	":apilog", ":tz", ":debug", ":help", ":quit",
 }
 
 // paletteHintsStripped is paletteHints with the leading ":" removed —
@@ -441,6 +441,7 @@ func generalHelpEntries() []helpEntry {
 		{"~", "Okta API call timeline overlay"},
 		{"a", "resource action menu"},
 		{"l", "open Logs scoped to current resource"},
+		{"z", "toggle timezone (Local ↔ UTC)"},
 		{"R", "refresh active screen"},
 		{"Esc", "back · cancel mode · close overlay"},
 		{"q", "close screen / quit (with confirm)"},
@@ -471,6 +472,7 @@ func paletteHelpEntries() []helpEntry {
 		{":api-tokens", "API Tokens"},
 		{":administrators", "Administrators"},
 		{":apilog", "API timeline overlay"},
+		{":tz", "toggle timezone (Local ↔ UTC)"},
 		{":unmask <fld>", "reveal a masked field"},
 		{":mask", "re-mask PII fields"},
 		{":help", "this overlay"},

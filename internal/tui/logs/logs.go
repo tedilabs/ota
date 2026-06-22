@@ -1099,7 +1099,7 @@ func (m SearchModel) chromeContentWidth() int {
 func (m SearchModel) renderLogsRow(e domain.LogEvent, now time.Time, tk shared.Tokens) string {
 	published := "—"
 	if !e.Published.IsZero() {
-		published = e.Published.UTC().Format("2006-01-02 15:04:05")
+		published = e.Published.In(shared.TZLocation()).Format("2006-01-02 15:04:05")
 	}
 	sev := shared.SeverityBadge(string(e.Severity), tk).Render(tk)
 	message := e.DisplayMsg
@@ -1208,7 +1208,7 @@ func (m SearchModel) observedColumnWidths() []int {
 	for _, e := range rows {
 		published := "—"
 		if !e.Published.IsZero() {
-			published = e.Published.UTC().Format("2006-01-02 15:04:05")
+			published = e.Published.In(shared.TZLocation()).Format("2006-01-02 15:04:05")
 		}
 		sev := shared.SeverityBadge(string(e.Severity), tk).Render(tk)
 		message := e.DisplayMsg
@@ -1351,7 +1351,11 @@ func formatTime(t time.Time) string {
 	if t.IsZero() {
 		return "-"
 	}
-	return t.UTC().Format("2006-01-02 15:04:05Z")
+	// Render in the active TZ (`z` toggle). Suffix the zone short
+	// name so cross-timezone reading stays unambiguous — operators
+	// can flip with `z` if the local wall-clock doesn't match an
+	// Okta support timestamp.
+	return t.In(shared.TZLocation()).Format("2006-01-02 15:04:05") + " " + shared.TZLabel()
 }
 
 // --- Detail (SCR-051) --------------------------------------------------------
