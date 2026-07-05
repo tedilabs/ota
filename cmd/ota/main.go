@@ -59,11 +59,12 @@ func run(args []string, stdout, stderr *os.File) int {
 		checkMode   = fs.Bool("check", false, "probe Okta API once and print a plain-text diagnostic (no TUI)")
 	)
 	// -r / --refresh: k9s-style refresh cadence in seconds. Overrides both
-	// Deps.DefaultRefreshInterval and Deps.LogsRefreshInterval when > 0.
-	// Zero (default) falls through to cfg.Refresh.
+	// Deps.DefaultRefreshInterval and Deps.LogsRefreshInterval when >= 0.
+	// Negative (default -1) falls through to cfg.Refresh; 0 explicitly
+	// disables auto-refresh; positive values below 500ms are clamped up.
 	var refreshSec float64
-	fs.Float64Var(&refreshSec, "r", 0, "list auto-refresh interval in seconds (overrides config; 0 = use config)")
-	fs.Float64Var(&refreshSec, "refresh", 0, "list auto-refresh interval in seconds (overrides config; 0 = use config)")
+	fs.Float64Var(&refreshSec, "r", -1, "list auto-refresh interval in seconds (overrides config; 0 = disable, -1 = use config)")
+	fs.Float64Var(&refreshSec, "refresh", -1, "list auto-refresh interval in seconds (overrides config; 0 = disable, -1 = use config)")
 	if err := fs.Parse(args); err != nil {
 		// flag.ErrHelp is not an error — user asked for help.
 		if errors.Is(err, flag.ErrHelp) {
