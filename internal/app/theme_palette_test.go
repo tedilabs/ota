@@ -1,10 +1,10 @@
 package app_test
 
-// MW-10 — palette + Deps.Skin smoke tests. Pins the contract that
-//   - `app.New(Deps{Skin: "light"})` swaps the shared active skin
-//   - `:skin light` typed through the palette overlay hot-swaps and
+// MW-10 — palette + Deps.Theme smoke tests. Pins the contract that
+//   - `app.New(Deps{Theme: "light"})` swaps the shared active theme
+//   - `:theme light` typed through the palette overlay hot-swaps and
 //     leaves the app on its current screen (no navigation side-effect)
-//   - `:skin nope` errors — the previous active skin stays put
+//   - `:theme nope` errors — the previous active theme stays put
 
 import (
 	"testing"
@@ -19,43 +19,43 @@ import (
 
 func Test_Deps_Skin_SetsActiveSkin(t *testing.T) {
 	// Restore the default afterwards so this test can't leak into
-	// other packages sharing the same shared.SetActiveSkin state.
-	t.Cleanup(func() { _, _ = shared.SetActiveSkin("dark") })
+	// other packages sharing the same shared.SetActiveTheme state.
+	t.Cleanup(func() { _, _ = shared.SetActiveTheme("dark") })
 
 	_ = app.New(app.Deps{
 		InitialScreen: app.ScreenUsers,
-		Skin:          "light",
+		Theme:          "light",
 	})
 	assert.Equal(t, "light", shared.ActiveSkinName(),
-		"app.New(Deps{Skin:\"light\"}) must call SetActiveSkin")
+		"app.New(Deps{Theme:\"light\"}) must call SetActiveTheme")
 }
 
 func Test_Palette_SkinCommand_HotSwaps(t *testing.T) {
-	t.Cleanup(func() { _, _ = shared.SetActiveSkin("dark") })
+	t.Cleanup(func() { _, _ = shared.SetActiveTheme("dark") })
 
-	_, err := shared.SetActiveSkin("dark")
+	_, err := shared.SetActiveTheme("dark")
 	require.NoError(t, err)
 
 	m := app.New(app.Deps{InitialScreen: app.ScreenUsers})
-	got := drivePalette(t, m, "skin light")
+	got := drivePalette(t, m, "theme light")
 
 	assert.Equal(t, "users", app.ActiveScreenName(got),
-		":skin must not change the active screen")
+		":theme must not change the active screen")
 	assert.Equal(t, "light", shared.ActiveSkinName(),
-		":skin light must swap the active skin")
+		":theme light must swap the active theme")
 }
 
 func Test_Palette_SkinCommand_UnknownName(t *testing.T) {
-	t.Cleanup(func() { _, _ = shared.SetActiveSkin("dark") })
+	t.Cleanup(func() { _, _ = shared.SetActiveTheme("dark") })
 
-	_, err := shared.SetActiveSkin("dark")
+	_, err := shared.SetActiveTheme("dark")
 	require.NoError(t, err)
 
 	m := app.New(app.Deps{InitialScreen: app.ScreenUsers})
-	_ = drivePalette(t, m, "skin nope-does-not-exist")
+	_ = drivePalette(t, m, "theme nope-does-not-exist")
 
 	assert.Equal(t, "dark", shared.ActiveSkinName(),
-		":skin nope must leave the previous active skin untouched")
+		":theme nope must leave the previous active theme untouched")
 }
 
 // drivePalette opens the palette, types cmd, hits Enter, and drains

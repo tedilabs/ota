@@ -1,4 +1,4 @@
-# Light skin — inverse of dark for white-background terminals. Reproduces
+# Light theme — inverse of dark for white-background terminals. Reproduces
 # the historical shared.Light() palette so existing snapshots stay stable.
 name: light
 tones:

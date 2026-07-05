@@ -1220,7 +1220,7 @@ func strconvI(n int) string {
 }
 
 // activeTokens picks the right token set. MW-10 — routed through
-// shared.ActiveTokens so `:skin` / --skin hot-swaps land on the next
+// shared.ActiveTokens so `:theme` / --theme hot-swaps land on the next
 // render. NO_COLOR still short-circuits inside ActiveTokens.
 func activeTokens() shared.Tokens {
 	return shared.ActiveTokens()

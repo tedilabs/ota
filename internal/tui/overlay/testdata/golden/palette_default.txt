@@ -28,7 +28,7 @@
 │   :apilog                                                │
 │   :tz                                                    │
 │   :debug                                                 │
-│   :skin                                                  │
+│   :theme                                                 │
 │   :help                                                  │
 │   :quit                                                  │
 │                                                          │

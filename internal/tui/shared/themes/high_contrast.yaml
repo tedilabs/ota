@@ -1,4 +1,4 @@
-# High-contrast skin — pure black/white palette that leans on SGR
+# High-contrast theme — pure black/white palette that leans on SGR
 # attributes (bold / reverse / underline) for role recognition so it
 # renders legibly under NO_COLOR too. Every role stays distinct via
 # attribute shape rather than hue.

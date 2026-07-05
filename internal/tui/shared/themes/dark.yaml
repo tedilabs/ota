@@ -1,6 +1,6 @@
-# Default dark skin — reproduces the historical shared.Dark() palette
+# Default dark theme — reproduces the historical shared.Dark() palette
 # so existing snapshots/goldens stay bit-for-bit identical when
-# --skin=dark is selected.
+# --theme=dark is selected.
 name: dark
 tones:
   bg:           {bg: "#0b0f14"}

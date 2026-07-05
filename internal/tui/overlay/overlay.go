@@ -22,7 +22,7 @@ var paletteHints = []string{
 	":network-zones", ":authorization-servers", ":api-tokens", ":administrators",
 	":profile", ":search", ":filter", ":unmask", ":mask", ":raw",
 	":refresh", ":about", ":ratelimit", ":errors", ":healthcheck",
-	":apilog", ":tz", ":debug", ":skin", ":help", ":quit",
+	":apilog", ":tz", ":debug", ":theme", ":help", ":quit",
 }
 
 // paletteHintsStripped is paletteHints with the leading ":" removed —
@@ -475,7 +475,7 @@ func paletteHelpEntries() []helpEntry {
 		{":tz", "toggle timezone (Local ↔ UTC)"},
 		{":unmask <fld>", "reveal a masked field"},
 		{":mask", "re-mask PII fields"},
-		{":skin <name>", "swap theme skin (dark / light / high-contrast)"},
+		{":theme <name>", "swap theme theme (dark / light / high-contrast)"},
 		{":help", "this overlay"},
 		{":quit", "quit ota"},
 	}

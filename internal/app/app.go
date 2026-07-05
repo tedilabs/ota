@@ -386,11 +386,11 @@ type Deps struct {
 	// outbound HTTP. main.go sets it to the public default.
 	OktaStatusEndpoint string
 
-	// Skin is the initial theme skin name (MW-10). Empty resolves
-	// to "dark". Loaded via shared.LoadSkin — falls back to the
+	// Theme is the initial theme theme name (MW-10). Empty resolves
+	// to "dark". Loaded via shared.LoadTheme — falls back to the
 	// built-in dark palette (with a warning to the logger) if the
 	// name is unknown.
-	Skin string
+	Theme string
 
 	// Optional initial state for tests / direct embedding.
 	InitialScreen Screen
@@ -527,12 +527,12 @@ type Model struct {
 // New constructs the App Shell. The initial screen is materialized eagerly
 // so Init() can return its first Cmd directly.
 func New(deps Deps) Model {
-	// MW-10 — resolve the initial skin. Unknown names fall through
+	// MW-10 — resolve the initial theme. Unknown names fall through
 	// to whatever init() left in place (dark), with a warning so
-	// operators see why their `--skin=nope` didn't take effect.
-	if skin := strings.TrimSpace(deps.Skin); skin != "" {
-		if _, err := shared.SetActiveSkin(skin); err != nil && deps.Logger != nil {
-			deps.Logger.Warn("skin load failed; falling back to dark", "skin", skin, "err", err.Error())
+	// operators see why their `--theme=nope` didn't take effect.
+	if theme := strings.TrimSpace(deps.Theme); theme != "" {
+		if _, err := shared.SetActiveTheme(theme); err != nil && deps.Logger != nil {
+			deps.Logger.Warn("theme load failed; falling back to dark", "theme", theme, "err", err.Error())
 		}
 	}
 	m := Model{
@@ -2323,7 +2323,7 @@ func tenantFromOrgURL(orgURL string) string {
 }
 
 // activeTokens picks the token set. MW-10 — thin passthrough to the
-// shared active-skin state so `:skin <name>` / --skin <name> updates
+// shared active-theme state so `:theme <name>` / --theme <name> updates
 // take effect on the next render. NO_COLOR still short-circuits
 // inside shared.ActiveTokens.
 func activeTokens() shared.Tokens {
@@ -2869,16 +2869,16 @@ func (m Model) handlePaletteKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return m, toastCmdInfo("select a user before running :xray")
 			}
 			return m, openXRayCmd(user)
-		case paletteCmdSkin:
-			// MW-10 — swap the active skin. Empty arg → usage toast.
+		case paletteCmdTheme:
+			// MW-10 — swap the active theme. Empty arg → usage toast.
 			name := strings.TrimSpace(arg)
 			if name == "" {
-				return m, toastCmdInfo("usage: :skin <name> — try " + strings.Join(shared.BuiltinSkinNames(), " / "))
+				return m, toastCmdInfo("usage: :theme <name> — try " + strings.Join(shared.BuiltinSkinNames(), " / "))
 			}
-			if _, err := shared.SetActiveSkin(name); err != nil {
+			if _, err := shared.SetActiveTheme(name); err != nil {
 				return m, toastCmdError(ErrorMsg{Err: err})
 			}
-			return m, toastCmdInfo("skin: " + name)
+			return m, toastCmdInfo("theme: " + name)
 		}
 		return m, nil
 	case tea.KeyBackspace:
@@ -2955,9 +2955,9 @@ func paletteCommandPool() []string {
 		// MW-1 — `:xray` opens the user-scoped dependency tree.
 		"xray",
 		"apilog",
-		// MW-10 — `:skin` hot-swap. Autocomplete stops at the verb;
+		// MW-10 — `:theme` hot-swap. Autocomplete stops at the verb;
 		// the operator supplies the name after a space.
-		"skin",
+		"theme",
 		"help", "quit",
 	}
 }
@@ -3258,9 +3258,9 @@ const (
 	// Arg may carry "local" / "utc" to force a specific mode instead
 	// of toggling.
 	paletteCmdTimezone
-	// paletteCmdSkin hot-swaps the active theme skin (MW-10). The
-	// skin name lives in the `arg` return slot.
-	paletteCmdSkin
+	// paletteCmdTheme hot-swaps the active theme (MW-10). The
+	// theme name lives in the `arg` return slot.
+	paletteCmdTheme
 )
 
 // UnmaskFieldMsg / MaskAllMsg are re-exported from the shared msgs
@@ -3314,11 +3314,11 @@ func resolvePaletteCommand(raw string) (kind paletteCmdKind, screen Screen, arg 
 		return paletteCmdTimezone, 0, "local", true
 	case "tz utc", "timezone utc":
 		return paletteCmdTimezone, 0, "utc", true
-	case "skin", "theme":
-		// MW-10 — `:skin <name>` hot-swaps the active palette.
+	case "theme":
+		// MW-10 — `:theme <name>` hot-swaps the active palette.
 		// Missing arg is a no-op-with-toast (handled by the caller
 		// via ok=true + empty arg → toast).
-		return paletteCmdSkin, 0, rest, true
+		return paletteCmdTheme, 0, rest, true
 	}
 	// Direct policy-type routes (issue #165). The verb arg field
 	// carries the canonical PolicyType so the App Shell can build a
