@@ -28,6 +28,22 @@ established for Kubernetes to Okta's identity model.
 
 ---
 
+## Screenshots
+
+Recorded with [charmbracelet/vhs](https://github.com/charmbracelet/vhs). The `.tape`
+source scripts live in [`docs/tapes/`](docs/tapes/); see [`docs/tapes/README.md`](docs/tapes/README.md)
+for regeneration instructions (`brew install vhs && vhs docs/tapes/*.tape`). If the
+GIFs below appear broken, that means the tapes have not been rendered yet against a
+tenant — the tape scripts are the source of truth.
+
+| Users list, filter, detail | System Logs tail |
+|---|---|
+| ![Users list](docs/images/users_list.gif) | ![Logs tail](docs/images/logs_tail.gif) |
+| **Edit form (SCR-012)** | **Status picker** |
+| ![Edit form](docs/images/edit_form.gif) | ![Status picker](docs/images/status_picker.gif) |
+
+---
+
 ## Why ota
 
 Okta's Admin Console takes many clicks to correlate a user's group membership
