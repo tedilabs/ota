@@ -618,6 +618,13 @@ func (m ListModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 					return m, openStatusPickerCmd(m.detailUser)
 				}
 				return m, nil
+			case "x":
+				// MW-1 — `x` from User Detail opens the XRay
+				// dependency tree scoped to the open user.
+				if m.detailUser.ID != "" {
+					return m, openXRayCmd(m.detailUser)
+				}
+				return m, nil
 			case "r":
 				m.detailTab, m.detailRawReturn = shared.ToggleRawTab(m.detailTab, m.detailRawReturn)
 				m.detailLine = 0
@@ -853,6 +860,16 @@ func (m ListModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if msg.Type == tea.KeyRunes && string(msg.Runes) == "s" {
 		if u := m.cursorUser(); u != nil && u.ID != "" {
 			return m, openStatusPickerCmd(*u)
+		}
+		return m, nil
+	}
+
+	// MW-1 — `x` on a list row opens the XRay dependency tree
+	// (Groups → Rules / Policies / Apps + direct assignments) for
+	// the selected user. Silent no-op when no user is selected.
+	if msg.Type == tea.KeyRunes && string(msg.Runes) == "x" {
+		if u := m.cursorUser(); u != nil && u.ID != "" {
+			return m, openXRayCmd(*u)
 		}
 		return m, nil
 	}
@@ -2396,6 +2413,13 @@ func userFilterExpr(id string) string {
 
 func openGroupDetailCmd(id string) tea.Cmd {
 	return func() tea.Msg { return shared.OpenGroupDetailMsg{ID: id} }
+}
+
+// openXRayCmd asks the App Shell to switch to ScreenXRay scoped to
+// `u` (MW-1). Carries the whole User so the XRay header can render
+// login/status without an extra fetch.
+func openXRayCmd(u domain.User) tea.Cmd {
+	return func() tea.Msg { return shared.OpenXRayMsg{User: u} }
 }
 
 func openAppDetailCmd(id string) tea.Cmd {

@@ -28,6 +28,7 @@ import (
 	"github.com/tedilabs/ota/internal/tui/authservers"
 	"github.com/tedilabs/ota/internal/tui/shared"
 	"github.com/tedilabs/ota/internal/tui/users"
+	"github.com/tedilabs/ota/internal/tui/xray"
 	"github.com/tedilabs/ota/internal/tui/zones"
 	"github.com/tedilabs/ota/internal/version"
 )
@@ -71,6 +72,10 @@ const (
 	// ScreenPolicyEdit hosts the Policy edit form. v0.2 scope:
 	// metadata only (name / description / priority / status).
 	ScreenPolicyEdit
+	// ScreenXRay hosts MW-1 — the user-scoped dependency tree
+	// (Groups → Rules / Policies / Apps + direct app assignments).
+	// Pushed by `x` from Users list / detail or by `:xray` palette.
+	ScreenXRay
 )
 
 // String returns the screen's `:command` form (or a detail-view label).
@@ -116,6 +121,8 @@ func (s Screen) String() string {
 		return "rule-edit"
 	case ScreenPolicyEdit:
 		return "policy-edit"
+	case ScreenXRay:
+		return "xray"
 	}
 	return "unknown"
 }
@@ -505,6 +512,11 @@ type Model struct {
 	// policyEditTargetID parallels for ScreenPolicyEdit (added in
 	// the same multi-resource edit-form round).
 	policyEditTargetID string
+
+	// xrayTargetUser is the user the next ScreenXRay build must be
+	// scoped to (MW-1). Populated by the OpenXRayMsg handler before
+	// pushNav so buildScreen can hand the full User to xray.New.
+	xrayTargetUser domain.User
 }
 
 // New constructs the App Shell. The initial screen is materialized eagerly
@@ -995,6 +1007,21 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		updated, fwd := child.Update(logs.OpenForFilterMsg{Filter: msg.Filter})
 		m.screens[ScreenLogs] = updated
 		return m, tea.Batch(cmd, fwd)
+	case shared.OpenXRayMsg:
+		// MW-1 — push ScreenXRay onto the nav stack. Rebuild the
+		// model each entry so `x` on a different user always fires a
+		// fresh fetch cycle rather than reusing stale branch state
+		// from a prior target.
+		if msg.User.ID == "" {
+			return m, toastCmdInfo("no user selected")
+		}
+		delete(m.screens, ScreenXRay)
+		m.xrayTargetUser = msg.User
+		m.pushNav(ScreenXRay)
+		m.overlay = OverlayNone
+		var cmd tea.Cmd
+		m, cmd = m.ensureScreen(ScreenXRay)
+		return m, cmd
 	case OpenPolicyTypeMsg:
 		// Issue #165 — replace the Policies wrapper with one scoped
 		// to the requested type so the picker doesn't render
@@ -1097,6 +1124,8 @@ func screenFromName(name string) (Screen, bool) {
 	case "group-edit", "group_edit", "groupedit",
 		"edit-group", "edit_group", "editgroup":
 		return ScreenGroupEdit, true
+	case "xray", "x-ray", "x_ray":
+		return ScreenXRay, true
 	}
 	return 0, false
 }
@@ -1620,6 +1649,8 @@ func (m Model) resourceLabel() string {
 		return "Policies › detail"
 	case ScreenLogDetail:
 		return "Logs › detail"
+	case ScreenXRay:
+		return "XRay"
 	}
 	return m.active.String()
 }
@@ -2521,6 +2552,19 @@ func (m Model) buildScreen(s Screen) (tea.Model, tea.Cmd) {
 			Height:   m.height,
 		})
 		return mdl, mdl.Init()
+	case ScreenXRay:
+		mdl := xray.New(xray.Deps{
+			User:           m.xrayTargetUser,
+			UsersPort:      m.deps.UsersPort,
+			GroupsPort:     m.deps.GroupsPort,
+			GroupRulesPort: m.deps.GroupRulesPort,
+			PoliciesPort:   m.deps.PoliciesPort,
+			Clock:          m.deps.Clock,
+			Logger:         m.deps.Logger,
+			Width:          m.width,
+			Height:         m.height,
+		})
+		return mdl, mdl.Init()
 	}
 	// Detail views are populated by drill-down handlers; not auto-built.
 	return nil, nil
@@ -2780,6 +2824,17 @@ func (m Model) handlePaletteKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case paletteCmdAppType:
 			// Issue #166: same pattern for Apps.
 			return m, openAppTypeCmd(domain.AppType(arg))
+		case paletteCmdXRay:
+			// MW-1 — pull the target user from the active screen's
+			// SelectedUserStater. Non-Users screens (Groups, Logs,
+			// etc.) surface a helpful toast rather than silently
+			// no-oping so operators know the palette command needs a
+			// user context.
+			user, ok := m.selectedUserForXRay()
+			if !ok {
+				return m, toastCmdInfo("select a user before running :xray")
+			}
+			return m, openXRayCmd(user)
 		}
 		return m, nil
 	case tea.KeyBackspace:
@@ -2853,6 +2908,8 @@ func paletteCommandPool() []string {
 		// (TUI_DESIGN §3.4 / §11.2a). Surfaced in autocomplete so
 		// operators discover it via Tab.
 		"edit",
+		// MW-1 — `:xray` opens the user-scoped dependency tree.
+		"xray",
 		"apilog",
 		"help", "quit",
 	}
@@ -3145,6 +3202,11 @@ const (
 	// paletteCmdAPILog opens the global Okta API timeline overlay —
 	// same Cmd the `~` shortcut fires.
 	paletteCmdAPILog
+	// paletteCmdXRay opens the XRay dependency tree scoped to the
+	// user selected on the active screen (MW-1). Distinct from
+	// paletteCmdScreen because the target is inferred from the
+	// list/detail cursor rather than typed on the palette.
+	paletteCmdXRay
 )
 
 // UnmaskFieldMsg / MaskAllMsg are re-exported from the shared msgs
@@ -3190,6 +3252,8 @@ func resolvePaletteCommand(raw string) (kind paletteCmdKind, screen Screen, arg 
 		return paletteCmdResetFactors, 0, "", true
 	case "apilog", "api-log", "api_log", "apitimeline":
 		return paletteCmdAPILog, 0, "", true
+	case "xray", "x-ray", "x_ray":
+		return paletteCmdXRay, 0, "", true
 	}
 	// Direct policy-type routes (issue #165). The verb arg field
 	// carries the canonical PolicyType so the App Shell can build a
@@ -3303,6 +3367,28 @@ func screenChangeCmd(target Screen) tea.Cmd {
 
 func offlineCmd(offline bool) tea.Cmd {
 	return func() tea.Msg { return OfflineStateMsg{Offline: offline} }
+}
+
+// openXRayCmd emits shared.OpenXRayMsg — the App Shell push-navs
+// ScreenXRay and rebuilds the xray Model scoped to `u`.
+func openXRayCmd(u domain.User) tea.Cmd {
+	return func() tea.Msg { return shared.OpenXRayMsg{User: u} }
+}
+
+// selectedUserForXRay reads the target user from the active screen's
+// SelectedUserStater. Used by the `:xray` palette command (and the
+// `x` shortcut) to infer the cursor row's user without duplicating
+// the resolution logic across surfaces.
+func (m Model) selectedUserForXRay() (domain.User, bool) {
+	child, ok := m.screens[m.active]
+	if !ok {
+		return domain.User{}, false
+	}
+	sel, ok := child.(SelectedUserStater)
+	if !ok {
+		return domain.User{}, false
+	}
+	return sel.SelectedUser()
 }
 
 // refreshScreenCmd returns a Cmd that fires shared.RefreshScreenMsg
