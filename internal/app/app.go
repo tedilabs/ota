@@ -131,6 +131,18 @@ func (s Screen) String() string {
 // tests can assert against the router state without reaching into internals.
 func ActiveScreenName(m Model) string { return m.active.String() }
 
+// isWriteScreen reports whether s is one of the edit-form screens the
+// --readonly gate blocks entry to (QW-2). Palette / SwitchScreen paths
+// route through this so `:edit`, `:group-edit`, etc. surface the same
+// toast the OpenXEditMsg handlers do when read-only is active.
+func isWriteScreen(s Screen) bool {
+	switch s {
+	case ScreenUserEdit, ScreenGroupEdit, ScreenRuleEdit, ScreenPolicyEdit:
+		return true
+	}
+	return false
+}
+
 // resetNav replaces the entire stack with the supplied root and
 // updates m.active to match. Used by `:` palette commands —
 // "navigate to <res>" is the operator declaring a fresh root, so
@@ -179,6 +191,24 @@ func (m Model) now() time.Time {
 		return m.deps.Clock.Now()
 	}
 	return time.Now()
+}
+
+// blockedByReadOnly reports whether a write-flow entry point should be
+// short-circuited by the --readonly gate (QW-2). Returns (true,
+// toastCmd) so callers can pattern-match:
+//
+//	if blocked, cmd := m.blockedByReadOnly(); blocked {
+//	    return m, cmd
+//	}
+//
+// The toast is the single canonical read-only feedback surface —
+// every gated entry point uses the same text so operators recognise
+// the guardrail regardless of which key they pressed.
+func (m Model) blockedByReadOnly() (bool, tea.Cmd) {
+	if !m.deps.ReadOnly {
+		return false, nil
+	}
+	return true, toastCmdInfo("read-only mode — write ops disabled")
 }
 
 // Overlay identifies the active overlay, if any.
@@ -386,6 +416,14 @@ type Deps struct {
 	// Empty disables the probe entirely so unit tests don't burn
 	// outbound HTTP. main.go sets it to the public default.
 	OktaStatusEndpoint string
+
+	// ReadOnly gates every UI write flow (edit form entry, status
+	// picker open, palette write commands like :reset-password /
+	// :unlock / :reset-mfa). When true the shell surfaces a toast
+	// and refuses to push the screen / open the modal. Read flows
+	// (list, detail, search, filter, logs tail) stay 100% functional.
+	// Threaded through the ota CLI's --readonly flag (QW-2).
+	ReadOnly bool
 
 	// Optional initial state for tests / direct embedding.
 	InitialScreen Screen
@@ -680,6 +718,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// string back to the existing UserActionKind enum so the
 		// y/N confirmation modal fires (issue #125 flow stays the
 		// single source of truth for destructive ops).
+		if blocked, cmd := m.blockedByReadOnly(); blocked {
+			return m, cmd
+		}
 		switch msg.Kind {
 		case "reset-password":
 			return m.openActionConfirm(UserActionResetPassword)
@@ -700,6 +741,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case shared.RunRuleActionMsg:
 		// Group Rule lifecycle dispatcher (issue #188 v0.2.2).
 		// Same gate-via-confirm pattern as RunUserActionMsg.
+		if blocked, cmd := m.blockedByReadOnly(); blocked {
+			return m, cmd
+		}
 		switch msg.Kind {
 		case "activate":
 			return m.openRuleActionConfirm(RuleActionActivate)
@@ -739,6 +783,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// `:` palette commands declare a fresh root — wipe the nav
 		// stack so the operator's mental model of "Esc walks back
 		// through the chain I drilled into" stays clean.
+		if isWriteScreen(msg.Target) {
+			if blocked, cmd := m.blockedByReadOnly(); blocked {
+				return m, cmd
+			}
+		}
 		m.resetNav(msg.Target)
 		m.overlay = OverlayNone
 		m.paletteInput = ""
@@ -746,6 +795,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return updated, cmd
 	case SwitchScreenMsg:
 		if s, ok := screenFromName(msg.Target); ok {
+			if isWriteScreen(s) {
+				if blocked, cmd := m.blockedByReadOnly(); blocked {
+					return m, cmd
+				}
+			}
 			m.resetNav(s)
 			m.overlay = OverlayNone
 			m.paletteInput = ""
@@ -814,6 +868,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// rebuilding the EditModel so each entry fires a fresh GET
 		// (AC-1.3 — cache distrust). Existing entries are discarded so
 		// the operator never lands on a stale form when re-entering.
+		if blocked, cmd := m.blockedByReadOnly(); blocked {
+			return m, cmd
+		}
 		delete(m.screens, ScreenUserEdit)
 		m.editTargetID = msg.ID
 		m.pushNav(ScreenUserEdit)
@@ -827,6 +884,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// is in a terminal state (no valid transitions) so the
 		// operator gets actionable feedback instead of an empty
 		// modal.
+		if blocked, cmd := m.blockedByReadOnly(); blocked {
+			return m, cmd
+		}
 		picker := NewUserStatusPickerModel(msg.User)
 		if picker.Empty() {
 			return m, toastCmdInfo("no status transitions for " + string(msg.User.Status))
@@ -835,6 +895,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.overlay = OverlayStatusPicker
 		return m, nil
 	case shared.OpenRuleStatusPickerMsg:
+		if blocked, cmd := m.blockedByReadOnly(); blocked {
+			return m, cmd
+		}
 		picker := NewRuleStatusPickerModel(msg.Rule)
 		if picker.Empty() {
 			return m, toastCmdInfo("no status transitions for " + string(msg.Rule.Status))
@@ -843,6 +906,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.overlay = OverlayStatusPicker
 		return m, nil
 	case shared.OpenPolicyStatusPickerMsg:
+		if blocked, cmd := m.blockedByReadOnly(); blocked {
+			return m, cmd
+		}
 		picker := NewPolicyStatusPickerModel(msg.Policy)
 		if picker.Empty() {
 			if msg.Policy.System {
@@ -854,6 +920,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.overlay = OverlayStatusPicker
 		return m, nil
 	case shared.OpenAppStatusPickerMsg:
+		if blocked, cmd := m.blockedByReadOnly(); blocked {
+			return m, cmd
+		}
 		picker := NewAppStatusPickerModel(msg.App)
 		if picker.Empty() {
 			return m, toastCmdInfo("no status transitions for " + string(msg.App.Status))
@@ -862,6 +931,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.overlay = OverlayStatusPicker
 		return m, nil
 	case shared.OpenAuthenticatorStatusPickerMsg:
+		if blocked, cmd := m.blockedByReadOnly(); blocked {
+			return m, cmd
+		}
 		picker := NewAuthenticatorStatusPickerModel(msg.Authenticator)
 		if picker.Empty() {
 			return m, toastCmdInfo("no status transitions for " + string(msg.Authenticator.Status))
@@ -906,6 +978,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// buildScreen build a fresh EditModel that fires the initial
 		// GET. Existing edit frame discarded so a re-entry never
 		// lands on a stale form.
+		if blocked, cmd := m.blockedByReadOnly(); blocked {
+			return m, cmd
+		}
 		delete(m.screens, ScreenGroupEdit)
 		m.groupEditTargetID = msg.ID
 		m.pushNav(ScreenGroupEdit)
@@ -938,6 +1013,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, refreshScreenCmd()
 	case shared.OpenRuleEditMsg:
+		if blocked, cmd := m.blockedByReadOnly(); blocked {
+			return m, cmd
+		}
 		delete(m.screens, ScreenRuleEdit)
 		m.ruleEditTargetID = msg.ID
 		m.pushNav(ScreenRuleEdit)
@@ -966,6 +1044,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, refreshScreenCmd()
 	case shared.OpenPolicyEditMsg:
+		if blocked, cmd := m.blockedByReadOnly(); blocked {
+			return m, cmd
+		}
 		delete(m.screens, ScreenPolicyEdit)
 		m.policyEditTargetID = msg.ID
 		m.pushNav(ScreenPolicyEdit)
@@ -1898,6 +1979,20 @@ type filterInputStater interface {
 // drops trailing entries first.
 func (m Model) composeChromeBadges() []shared.ChromeBadge {
 	var out []shared.ChromeBadge
+	// QW-2 — READONLY chrome badge leads the status row so operators
+	// see the guardrail at a glance. Warning tone (yellow) mirrors the
+	// server-filter / query prompts — same "you're operating a modal
+	// gate" visual cue, distinct from the red Danger tone reserved for
+	// mid-flight destructive ops. Value is set to "on" so the
+	// formatStatusBadge path applies the Warning tone (bare Value
+	// collapses to a muted `[KEY]` rendering that ignores Tone).
+	if m.deps.ReadOnly {
+		out = append(out, shared.ChromeBadge{
+			Key:   "READONLY",
+			Value: "on",
+			Tone:  shared.BadgeWarning,
+		})
+	}
 	if m.overlay == OverlayActionConfirm {
 		switch {
 		case m.pendingRule.Kind != RuleActionNone:
@@ -2834,10 +2929,19 @@ func (m Model) handlePaletteKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return m, c
 			}
 		case paletteCmdResetPassword:
+			if blocked, cmd := m.blockedByReadOnly(); blocked {
+				return m, cmd
+			}
 			return m.openActionConfirm(UserActionResetPassword)
 		case paletteCmdUnlock:
+			if blocked, cmd := m.blockedByReadOnly(); blocked {
+				return m, cmd
+			}
 			return m.openActionConfirm(UserActionUnlock)
 		case paletteCmdResetFactors:
+			if blocked, cmd := m.blockedByReadOnly(); blocked {
+				return m, cmd
+			}
 			return m.openActionConfirm(UserActionResetFactors)
 		case paletteCmdPolicyType:
 			// Issue #165: jump straight to the typed list, replacing

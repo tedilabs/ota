@@ -29,6 +29,10 @@ type WireInput struct {
 	TokenEnv   string
 	Debug      bool
 	PollSec    int
+	// ReadOnly gates every UI write flow when true — edit forms, status
+	// pickers, and palette write commands surface a toast instead of
+	// running. Threaded through --readonly on the ota CLI (QW-2).
+	ReadOnly bool
 }
 
 // Wire is the single explicit dependency-assembly point. It loads config,
@@ -134,6 +138,7 @@ func Wire(ctx context.Context, in WireInput) (app.Model, config.Config, error) {
 		// override via cfg.OktaStatusEndpoint when self-hosted Okta
 		// orgs run a different statuspage (rare).
 		OktaStatusEndpoint: oktastatus.DefaultEndpoint,
+		ReadOnly:           in.ReadOnly,
 	})
 	return model, cfg, nil
 }

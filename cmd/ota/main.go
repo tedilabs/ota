@@ -57,6 +57,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		pollSec     = fs.Int("poll-interval", 0, "override Logs tail poll interval in seconds")
 		showVersion = fs.Bool("version", false, "print version and exit")
 		checkMode   = fs.Bool("check", false, "probe Okta API once and print a plain-text diagnostic (no TUI)")
+		readOnly    = fs.Bool("readonly", false, "block every write op (edit forms, status pickers, palette write commands) and surface a toast")
 	)
 	if err := fs.Parse(args); err != nil {
 		// flag.ErrHelp is not an error — user asked for help.
@@ -83,6 +84,7 @@ func run(args []string, stdout, stderr *os.File) int {
 			TokenEnv:   *tokenEnv,
 			Debug:      *debugMode,
 			PollSec:    *pollSec,
+			ReadOnly:   *readOnly,
 		}, stdout, stderr)
 	}
 
@@ -103,6 +105,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		TokenEnv:   *tokenEnv,
 		Debug:      *debugMode,
 		PollSec:    *pollSec,
+		ReadOnly:   *readOnly,
 	})
 
 	var rootModel tea.Model = wireModel
