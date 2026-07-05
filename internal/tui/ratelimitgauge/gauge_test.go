@@ -1,6 +1,7 @@
 package ratelimitgauge_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -109,11 +110,12 @@ func Test_Model_AdvanceTo_DecaysOldSamples(t *testing.T) {
 
 func Test_Model_View_CollapsesSparklineWhenHeightTight(t *testing.T) {
 	t.Parallel()
-	// Height 4 with 3 categories: 3 categories × 3 rows + 2 blanks =
-	// 11 rows > 4, so the gauge must drop the sparkline row and
-	// render 2 rows per category (header + gauge) + separators.
+	// Height 8 with 3 categories: 3 categories × 3 rows + 2 blanks =
+	// 11 rows > 8, so the gauge must drop the sparkline row and
+	// render 2 rows per category (header + gauge) + separators —
+	// 3*2 + 2 = 8 rows, which fits without triggering truncation.
 	now := time.Date(2026, 7, 5, 12, 0, 0, 0, time.UTC)
-	m := ratelimitgauge.NewModel().WithSize(80, 4).Ingest([]domain.RateLimitSnapshot{
+	m := ratelimitgauge.NewModel().WithSize(80, 8).Ingest([]domain.RateLimitSnapshot{
 		{Category: "management", Remaining: 100, Limit: 600, Observed: now},
 		{Category: "logs", Remaining: 20, Limit: 120, Observed: now},
 		{Category: "other", Remaining: 300, Limit: 500, Observed: now},
@@ -141,6 +143,37 @@ func Test_Model_View_CollapsesSparklineWhenHeightTight(t *testing.T) {
 	assert.Equal(t, 6, nonEmpty,
 		"tight height must collapse to 2 rows/category (header+gauge): got %d non-empty rows in %q",
 		nonEmpty, got)
+}
+
+func Test_Model_View_TruncatesCategoriesToBudget(t *testing.T) {
+	t.Parallel()
+	// Simulate 20 categories on a 24-row terminal. Even after the
+	// sparkline collapses to 2 rows/category, 20*2 + 19 = 59 lines
+	// exceeds any modal budget. The gauge must slice down to the
+	// worst-used top-N so the body never overflows.
+	now := time.Date(2026, 7, 5, 12, 0, 0, 0, time.UTC)
+	snaps := make([]domain.RateLimitSnapshot, 20)
+	for i := range snaps {
+		snaps[i] = domain.RateLimitSnapshot{
+			Category:  fmt.Sprintf("cat%02d", i),
+			Remaining: 1000 - 10*i, // increasing used% as i grows
+			Limit:     1000,
+			Observed:  now,
+		}
+	}
+	// bodyHeight-4 for a 24-row terminal maps to ~15 body rows in
+	// the app shell. Use 15 here.
+	m := ratelimitgauge.NewModel().WithSize(80, 15).Ingest(snaps, now)
+
+	got := m.View()
+	lines := strings.Split(got, "\n")
+	// Sanity: overall body must fit within the height budget.
+	assert.LessOrEqual(t, len(lines), 15,
+		"gauge body must not exceed the supplied height budget: got %d lines", len(lines))
+	// Under budget=15 with perRow=2 (spark collapsed),
+	// maxCategories = (15+1)/(2+1) = 5. Expect exactly 5 gauge bars.
+	assert.Equal(t, 5, strings.Count(got, "["),
+		"expected 5 gauge bars after truncation: %s", got)
 }
 
 func Test_Model_View_SortsWorstFirst(t *testing.T) {

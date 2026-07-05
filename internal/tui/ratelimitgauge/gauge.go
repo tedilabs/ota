@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/tedilabs/ota/internal/domain"
-	"github.com/tedilabs/ota/internal/tui/shared"
 )
 
 // HistorySeconds is the ring-buffer depth — one bucket per second, so
@@ -121,7 +120,6 @@ func (m Model) AdvanceTo(now time.Time) Model {
 // so the operator knows the overlay is live but the transport hasn't
 // spoken yet.
 func (m Model) View() string {
-	tk := shared.Tokens{} // parent supplies styling via MountModal; body stays plain
 	if len(m.histories) == 0 {
 		return "no rate-limit data yet"
 	}
@@ -130,13 +128,25 @@ func (m Model) View() string {
 	// Height budget: each category renders as 3 lines (header,
 	// gauge, sparkline) + 1 blank separator. When the budget is
 	// tight (80x24 collapses to ~15 body rows) drop the sparkline
-	// row so the top-N categories still fit.
+	// row so the top-N categories still fit; if the collapsed form
+	// still doesn't fit, truncate to the worst-used top categories
+	// so the body never overflows the modal.
 	includeSpark := true
 	if m.height > 0 {
 		perRow := 3 // header + gauge + spark
 		budget := m.height
 		if len(names)*perRow+len(names)-1 > budget {
 			includeSpark = false
+			perRow = 2 // header + gauge
+		}
+		// Rows consumed by N categories = N*perRow + (N-1) separators
+		// = N*(perRow+1) - 1. Solve N*(perRow+1) - 1 <= budget for N.
+		maxCategories := (budget + 1) / (perRow + 1)
+		if maxCategories < 1 {
+			maxCategories = 1
+		}
+		if len(names) > maxCategories {
+			names = names[:maxCategories]
 		}
 	}
 
@@ -160,7 +170,7 @@ func (m Model) View() string {
 		b.WriteString(header)
 		b.WriteByte('\n')
 		b.WriteString("  ")
-		b.WriteString(renderGauge(pct, gaugeWidth, tk))
+		b.WriteString(renderGauge(pct, gaugeWidth))
 		b.WriteByte('\n')
 		if includeSpark {
 			b.WriteString("  ")
@@ -201,7 +211,7 @@ func (m Model) gaugeBarWidth() int {
 // renderGauge draws a proportional bar `[███████·······] ` for the
 // supplied used% ratio. Kept token-neutral so callers wrap the box in
 // their theme's Muted/Warning/Danger as appropriate.
-func renderGauge(pct float64, width int, _ shared.Tokens) string {
+func renderGauge(pct float64, width int) string {
 	if width < 3 {
 		width = 3
 	}
@@ -313,5 +323,13 @@ func usedPct(s domain.RateLimitSnapshot) float64 {
 	if s.Limit <= 0 {
 		return 0
 	}
-	return float64(s.Limit-s.Remaining) / float64(s.Limit)
+	used := s.Limit - s.Remaining
+	if used < 0 {
+		used = 0
+	}
+	pct := float64(used) / float64(s.Limit)
+	if pct > 1 {
+		pct = 1
+	}
+	return pct
 }

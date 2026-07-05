@@ -1664,7 +1664,7 @@ func (m Model) renderRateLimitGaugeModal(tk shared.Tokens) string {
 	return shared.MountModal(shared.ModalIn{
 		Title:  "Rate limit",
 		Body:   sized.View(),
-		Footer: "auto-refreshes 1s · Esc / :ratelimit to close",
+		Footer: "auto-refreshes 1s · Esc / q to close",
 		Tone:   shared.ModalToneAccent,
 		Width:  modalWidth,
 		Tokens: tk,
