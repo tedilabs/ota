@@ -184,6 +184,47 @@ diagnostic without starting the TUI.
 
 ---
 
+## Shell completion
+
+`ota completion <shell>` prints a completion script to stdout. Redirect it into a file on `$fpath` / your shell's completion directory, or source it directly for the current session.
+
+### Bash
+
+```bash
+# One-shot (this shell only)
+eval "$(ota completion bash)"
+
+# Persistent (Linux)
+ota completion bash > /etc/bash_completion.d/ota
+
+# Persistent (Homebrew, macOS)
+ota completion bash > "$(brew --prefix)/etc/bash_completion.d/ota"
+```
+
+### Zsh
+
+```zsh
+# One-shot (this shell only)
+eval "$(ota completion zsh)"
+
+# Persistent — save into any directory on $fpath, then restart the shell
+ota completion zsh > "${fpath[1]}/_ota"
+```
+
+If completions do not activate, add `autoload -Uz compinit && compinit` to `~/.zshrc`.
+
+### Fish
+
+```fish
+# One-shot (this shell only)
+ota completion fish | source
+
+# Persistent
+ota completion fish > ~/.config/fish/completions/ota.fish
+```
+
+---
+
 ## Configuration
 
 ota reads an optional YAML config from `$XDG_CONFIG_HOME/ota/config.yaml`
