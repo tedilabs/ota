@@ -127,9 +127,9 @@ func LoadTheme(name string) (Tokens, error) {
 // ThemeDef so callers (tests, YAML round-trip) can inspect it before
 // materialising Tokens.
 func LoadSkinDef(name string) (ThemeDef, error) {
-	trimmed := strings.TrimSpace(name)
-	if trimmed == "" {
-		return ThemeDef{}, fmt.Errorf("theme name is empty")
+	trimmed, err := validateThemeName(name)
+	if err != nil {
+		return ThemeDef{}, err
 	}
 	if path, ok := builtinSkins[trimmed]; ok {
 		data, err := builtinSkinsFS.ReadFile(path)
@@ -152,6 +152,56 @@ func LoadSkinDef(name string) (ThemeDef, error) {
 	return parseSkinDef(data, trimmed)
 }
 
+// validateThemeName rejects empty names and any name that could escape
+// the ~/.config/ota/themes directory when concatenated with `.yaml`
+// (path separators or ".."). Returns the trimmed name for use by
+// callers.
+func validateThemeName(name string) (string, error) {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return "", fmt.Errorf("theme name is empty")
+	}
+	if trimmed == ".." || strings.ContainsAny(trimmed, "/\\") {
+		return "", fmt.Errorf("theme name %q is invalid", trimmed)
+	}
+	return trimmed, nil
+}
+
+// validToneKeys is the whitelist of tone keys that map to a Tokens
+// field via ThemeDef.Tokens. Any key outside this set is a typo — we
+// error rather than silently drop it so operators aren't left
+// wondering why their theme has no colour.
+var validToneKeys = map[string]struct{}{
+	"bg":           {},
+	"fg":           {},
+	"muted":        {},
+	"header":       {},
+	"accent":       {},
+	"primary":      {},
+	"success":      {},
+	"warning":      {},
+	"danger":       {},
+	"info":         {},
+	"magenta":      {},
+	"badge_sys":    {},
+	"badge_rule":   {},
+	"badge_large":  {},
+	"badge_unmask": {},
+	"row_cursor":   {},
+	"row_danger":   {},
+	"row_warning":  {},
+	"row_muted":    {},
+	"row_changed":  {},
+}
+
+// isEmptyTone reports whether the tone has no colour or attribute
+// set. A YAML entry like `fg: {}` almost always indicates a typo, so
+// we reject it — if the operator genuinely wants a plain token, they
+// should omit the key entirely.
+func (t ThemeTone) isEmptyTone() bool {
+	return t == ThemeTone{}
+}
+
 func parseSkinDef(data []byte, want string) (ThemeDef, error) {
 	var def ThemeDef
 	if err := yaml.Unmarshal(data, &def); err != nil {
@@ -159,6 +209,17 @@ func parseSkinDef(data []byte, want string) (ThemeDef, error) {
 	}
 	if def.Name == "" {
 		def.Name = want
+	}
+	if len(def.Tones) == 0 {
+		return ThemeDef{}, fmt.Errorf("theme %q: tones map is empty", want)
+	}
+	for key, tone := range def.Tones {
+		if _, ok := validToneKeys[key]; !ok {
+			return ThemeDef{}, fmt.Errorf("theme %q: unknown tone key %q", want, key)
+		}
+		if tone.isEmptyTone() {
+			return ThemeDef{}, fmt.Errorf("theme %q: tone %q is empty (set fg/bg or an attribute, or omit the key)", want, key)
+		}
 	}
 	return def, nil
 }

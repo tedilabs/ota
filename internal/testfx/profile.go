@@ -23,6 +23,10 @@ import (
 // Call once from an init() at the top of each *_golden_test.go.
 func PinTestEnvironment() {
 	_ = os.Setenv("NO_COLOR", "1")
+	// shared.MonochromeEnabled() caches NO_COLOR at package init; the
+	// shared package initialises before this init() runs, so refresh
+	// the cache to observe the value we just set.
+	shared.RefreshMonochromeEnabledForTest()
 	lipgloss.SetColorProfile(termenv.Ascii)
 	shared.SetTZ(shared.TZUTC)
 }
