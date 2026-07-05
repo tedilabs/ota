@@ -29,6 +29,10 @@ type WireInput struct {
 	TokenEnv   string
 	Debug      bool
 	PollSec    int
+	// RefreshSec, when > 0, overrides both cfg.Refresh.DefaultSeconds
+	// and cfg.Refresh.LogsSeconds. Sourced from `-r`/`--refresh`
+	// (k9s-style). Zero falls through to config.
+	RefreshSec float64
 }
 
 // Wire is the single explicit dependency-assembly point. It loads config,
@@ -126,10 +130,8 @@ func Wire(ctx context.Context, in WireInput) (app.Model, config.Config, error) {
 		APITokensPort:            oktaClient.APITokens(),
 		AdministratorsPort:       oktaClient.Administrators(),
 		APIRecorder:              apiRecorder,
-		LogsRefreshInterval: time.Duration(cfg.Refresh.LogsSeconds) *
-			time.Second,
-		DefaultRefreshInterval: time.Duration(cfg.Refresh.DefaultSeconds) *
-			time.Second,
+		LogsRefreshInterval:    resolveLogsRefreshInterval(cfg.Refresh, in.RefreshSec),
+		DefaultRefreshInterval: resolveDefaultRefreshInterval(cfg.Refresh, in.RefreshSec),
 		// v0.2.2 #190 — kick the status.okta.com probe by default;
 		// override via cfg.OktaStatusEndpoint when self-hosted Okta
 		// orgs run a different statuspage (rare).
@@ -179,6 +181,27 @@ func pickProfile(cfg config.Config, override string) (string, config.Profile, er
 		return "", config.Profile{}, errors.New("ota: no profile available — configure one in ~/.config/ota/config.yaml or set OKTA_ORG_URL")
 	}
 	return "", config.Profile{}, errors.New("ota: multiple profiles configured — pass --profile <name>")
+}
+
+// resolveDefaultRefreshInterval picks the cadence for non-Logs lists.
+// A positive CLI override wins over config; otherwise cfg.DefaultSeconds
+// applies. Zero (either source) disables auto-refresh downstream.
+func resolveDefaultRefreshInterval(cfg config.RefreshConfig, overrideSec float64) time.Duration {
+	if overrideSec > 0 {
+		return time.Duration(overrideSec * float64(time.Second))
+	}
+	return time.Duration(cfg.DefaultSeconds) * time.Second
+}
+
+// resolveLogsRefreshInterval picks the cadence for the Logs tail. A
+// positive CLI override wins over config; otherwise cfg.LogsSeconds
+// applies. `-r` overrides both surfaces until a distinct
+// `--logs-refresh` (or config) knob exists.
+func resolveLogsRefreshInterval(cfg config.RefreshConfig, overrideSec float64) time.Duration {
+	if overrideSec > 0 {
+		return time.Duration(overrideSec * float64(time.Second))
+	}
+	return time.Duration(cfg.LogsSeconds) * time.Second
 }
 
 func defaultDebugLogPath() (string, error) {
