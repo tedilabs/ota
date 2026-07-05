@@ -2797,22 +2797,16 @@ func (m Model) handlePaletteKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 // paletteSuggestions returns the autocomplete candidates for the current
-// paletteInput (issue #121). A 2-character prefix unlocks the list so a
-// typo on the first letter doesn't immediately constrain the operator.
-// Suggestions are de-duplicated and sorted alphabetically.
+// paletteInput (issue #121). A 2-character minimum unlocks the list so a
+// stray keystroke doesn't immediately constrain the operator. Ranking is
+// fuzzy (QW-1): prefix matches sort first, subsequence matches follow so
+// `:apitk` still surfaces `api-token`.
 func (m Model) paletteSuggestions() []string {
-	prefix := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(m.paletteInput), ":"))
-	if len(prefix) < 2 {
+	needle := strings.TrimPrefix(strings.TrimSpace(m.paletteInput), ":")
+	if len(needle) < 2 {
 		return nil
 	}
-	all := paletteCommandPool()
-	out := make([]string, 0, 8)
-	for _, c := range all {
-		if strings.HasPrefix(c, prefix) {
-			out = append(out, c)
-		}
-	}
-	return out
+	return overlay.FuzzyRank(needle, paletteCommandPool())
 }
 
 // paletteCommandPool returns the singular canonical command names
