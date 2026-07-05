@@ -207,6 +207,43 @@ func Test_MultiSelect_SelectedUsersReturnsSnapshot(t *testing.T) {
 	assert.Equal(t, "bob@acme.com", users[1].Profile.Login)
 }
 
+// Test_MultiSelect_FilterHidesSelectedButKeepsInBulkSet — the bug
+// from PR #9 review: SelectedIDs() / SelectedUsers() used to iterate
+// visible() so a client-side `/` filter would silently drop already-
+// pinned rows from the bulk target set. Pin all three rows, then
+// filter to just carol — SelectedIDs() must still return every pin.
+func Test_MultiSelect_FilterHidesSelectedButKeepsInBulkSet(t *testing.T) {
+	t.Parallel()
+	m := listHarness(t)
+
+	// Pin all three users via Space + Down.
+	m = advance(t, m,
+		spaceKey(),
+		tea.KeyMsg{Type: tea.KeyDown}, spaceKey(),
+		tea.KeyMsg{Type: tea.KeyDown}, spaceKey(),
+	)
+	require.Equal(t, []string{"00u_alice", "00u_bob", "00u_carol"}, m.SelectedIDs(),
+		"precondition: all three rows pinned before any filter")
+
+	// Open `/` filter and type "carol" so only carol matches visible().
+	m = advance(t, m,
+		runeKey('/'),
+		runeKey('c'), runeKey('a'), runeKey('r'), runeKey('o'), runeKey('l'),
+	)
+
+	// The bulk runner MUST still see all three pinned users — the
+	// filter is a display concern, not an intent-erasing action.
+	assert.Equal(t, []string{"00u_alice", "00u_bob", "00u_carol"}, m.SelectedIDs(),
+		"a client-side filter that hides selected rows must NOT drop them from SelectedIDs")
+
+	users := m.SelectedUsers()
+	require.Len(t, users, 3,
+		"SelectedUsers() must mirror SelectedIDs() — filtered-out pins still ship to the bulk runner")
+	assert.Equal(t, "alice@acme.com", users[0].Profile.Login)
+	assert.Equal(t, "bob@acme.com", users[1].Profile.Login)
+	assert.Equal(t, "carol@acme.com", users[2].Profile.Login)
+}
+
 // Test_MultiSelect_RowPrefixMarksSelected — the row prefix flips to
 // `▪ ` for selected rows so operators glance at the list and read
 // which rows are armed. Precedence: cursor > selected, so we pin

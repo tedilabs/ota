@@ -2399,14 +2399,19 @@ func (m ListModel) SelectedUser() (domain.User, bool) {
 }
 
 // SelectedIDs returns the explicit multi-select set (MW-8) in
-// visible-list order so the App Shell can preview logins in the
+// fetch-list order so the App Shell can preview logins in the
 // confirm modal without re-sorting. Empty when no rows are pinned.
+//
+// Iterates `m.users` (not `m.visible()`) so a client-side `/`
+// filter doesn't silently drop already-pinned rows from the bulk
+// target set — the operator pinned them explicitly; hiding them
+// from view mustn't erase the intent.
 func (m ListModel) SelectedIDs() []string {
 	if len(m.selected) == 0 {
 		return nil
 	}
 	out := make([]string, 0, len(m.selected))
-	for _, u := range m.visible() {
+	for _, u := range m.users {
 		if _, ok := m.selected[u.ID]; ok {
 			out = append(out, u.ID)
 		}
@@ -2416,13 +2421,14 @@ func (m ListModel) SelectedIDs() []string {
 
 // SelectedUsers is the domain.User counterpart of SelectedIDs — the
 // App Shell reads it to hand full snapshots (login for wording,
-// status for picker gating) to the bulk runner.
+// status for picker gating) to the bulk runner. Iterates `m.users`
+// for the same reason as SelectedIDs: filtered-out pins still count.
 func (m ListModel) SelectedUsers() []domain.User {
 	if len(m.selected) == 0 {
 		return nil
 	}
 	out := make([]domain.User, 0, len(m.selected))
-	for _, u := range m.visible() {
+	for _, u := range m.users {
 		if _, ok := m.selected[u.ID]; ok {
 			out = append(out, u)
 		}
@@ -2442,15 +2448,26 @@ func (m *ListModel) applyBulkVisualRange() {
 	if len(vis) == 0 {
 		return
 	}
+	// Clamp BOTH endpoints into [0, len(vis)-1] BEFORE the swap.
+	// If the swap happens first and only one side is out of range,
+	// we can end up with start > end after the one-sided clamp and
+	// drop the loop entirely (e.g., a background refresh shrinks
+	// the list beneath a stale anchor).
 	start, end := m.bulkVisualAnchor, m.cursor
-	if start > end {
-		start, end = end, start
-	}
 	if start < 0 {
 		start = 0
 	}
+	if start >= len(vis) {
+		start = len(vis) - 1
+	}
+	if end < 0 {
+		end = 0
+	}
 	if end >= len(vis) {
 		end = len(vis) - 1
+	}
+	if start > end {
+		start, end = end, start
 	}
 	for i := start; i <= end; i++ {
 		m.selected[vis[i].ID] = struct{}{}

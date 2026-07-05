@@ -7,6 +7,7 @@ package app
 import (
 	"context"
 	"strconv"
+	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -272,12 +273,21 @@ func runBulkUserActionCmd(port domain.UsersPort, action pendingBulkUserAction) t
 		label := userActionLabel(action.Kind)
 		ctx := context.Background()
 		var ok, failed int
+		var failedLogins []string
 		for i, u := range action.Users {
 			if i > 0 {
 				bulkSleep(50 * time.Millisecond)
 			}
 			if err := runSingleUserAction(ctx, port, action.Kind, u.ID); err != nil {
 				failed++
+				// Fall back to the user ID when the profile has no
+				// login — SCIM-provisioned edge cases surface bare
+				// IDs and blank names should never mean "empty".
+				login := u.Profile.Login
+				if login == "" {
+					login = u.ID
+				}
+				failedLogins = append(failedLogins, login)
 			} else {
 				ok++
 			}
@@ -287,7 +297,8 @@ func runBulkUserActionCmd(port domain.UsersPort, action pendingBulkUserAction) t
 			summary = label + " completed for " + strconv.Itoa(ok) + " users"
 		} else {
 			summary = label + " completed · " + strconv.Itoa(ok) + " ok, " +
-				strconv.Itoa(failed) + " failed"
+				strconv.Itoa(failed) + " failed (" +
+				strings.Join(failedLogins, ", ") + ")"
 		}
 		return bulkUserCompletedMsg{summary: summary}
 	}

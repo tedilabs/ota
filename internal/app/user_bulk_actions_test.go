@@ -7,6 +7,7 @@ package app_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -24,9 +25,10 @@ import (
 // bulkRecordingPort records every lifecycle call so bulk tests can
 // assert BOTH the count and the argument order the runner dispatched.
 type bulkRecordingPort struct {
-	users            []domain.User
-	deactivateCalls  []string
-	deactivateErrIdx int // when > 0, the N-th call (1-based) returns an error
+	users             []domain.User
+	deactivateCalls   []string
+	deactivateErrIdx  int             // when > 0, the N-th call (1-based) returns an error
+	deactivateFailIDs map[string]bool // when non-nil, matching IDs return an error
 }
 
 func (p *bulkRecordingPort) List(_ context.Context, _ domain.UsersQuery) (domain.Iterator[domain.User], error) {
@@ -59,6 +61,9 @@ func (p *bulkRecordingPort) Activate(_ context.Context, _ string, _ bool) error 
 }
 func (p *bulkRecordingPort) Deactivate(_ context.Context, id string, _ bool) error {
 	p.deactivateCalls = append(p.deactivateCalls, id)
+	if p.deactivateFailIDs[id] {
+		return errors.New("simulated deactivate failure")
+	}
 	return nil
 }
 func (p *bulkRecordingPort) ExpirePassword(_ context.Context, _ string) error { return nil }
@@ -279,6 +284,101 @@ func Test_SingleUser_StillRoutesThroughSingleFlow(t *testing.T) {
 
 	assert.Equal(t, []string{"00u_a"}, port.deactivateCalls,
 		"single-user path must fire exactly one Deactivate call")
+}
+
+// Test_BulkDeactivate_SummaryNamesFailedLogins — when the port fails
+// on a subset of the pinned users, the completion summary must (a)
+// still count ok/failed correctly and (b) name every failed login
+// so the operator knows which users to retry. Bare `"3 ok, 2 failed"`
+// wording (PR #9 pre-review) forces the operator back to the logs
+// to figure out who broke.
+func Test_BulkDeactivate_SummaryNamesFailedLogins(t *testing.T) {
+	t.Parallel()
+
+	port := &bulkRecordingPort{
+		users: []domain.User{
+			{ID: "00u_a", Status: domain.UserStatusActive, Profile: domain.UserProfile{Login: "alice@x.com"}},
+			{ID: "00u_b", Status: domain.UserStatusActive, Profile: domain.UserProfile{Login: "bob@x.com"}},
+			{ID: "00u_c", Status: domain.UserStatusActive, Profile: domain.UserProfile{Login: "carol@x.com"}},
+		},
+		deactivateFailIDs: map[string]bool{
+			"00u_a": true,
+			"00u_c": true,
+		},
+	}
+	m := newAppWithBulk(t, port)
+	m = pinRows(t, m, 3)
+	m = typePalette(t, m, "deactivate")
+
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	m = updated.(app.Model)
+	require.NotNil(t, cmd, "y on the bulk confirm must fire the runner Cmd")
+
+	completionMsg := cmd()
+	require.NotNil(t, completionMsg)
+
+	// Fan-out via Update — the summary toast is one of the batched Msgs.
+	updated2, batched := m.Update(completionMsg)
+	_ = updated2
+	require.NotNil(t, batched)
+
+	var toastText string
+	for _, msg := range drainCmd(batched) {
+		if tm, ok := msg.(shared.ToastMsg); ok {
+			toastText = tm.Text
+		}
+	}
+	require.NotEmpty(t, toastText, "completion must emit a summary ToastMsg")
+
+	assert.Contains(t, toastText, "1 ok",
+		"summary must count successful port calls")
+	assert.Contains(t, toastText, "2 failed",
+		"summary must count failed port calls")
+	assert.Contains(t, toastText, "alice@x.com",
+		"summary must name the first failed login so the operator knows who to retry")
+	assert.Contains(t, toastText, "carol@x.com",
+		"summary must name every failed login, not just the first")
+	assert.NotContains(t, toastText, "bob@x.com",
+		"summary must NOT list bob — bob's port call succeeded")
+}
+
+// Test_BulkDeactivate_SummaryFallsBackToIDForBlankLogin — SCIM-
+// provisioned edge cases can have blank Profile.Login. The failure
+// summary must fall back to the User ID rather than emit an empty
+// slot.
+func Test_BulkDeactivate_SummaryFallsBackToIDForBlankLogin(t *testing.T) {
+	t.Parallel()
+
+	port := &bulkRecordingPort{
+		users: []domain.User{
+			{ID: "00u_blank", Status: domain.UserStatusActive, Profile: domain.UserProfile{Login: ""}},
+		},
+		deactivateFailIDs: map[string]bool{
+			"00u_blank": true,
+		},
+	}
+	m := newAppWithBulk(t, port)
+	m = pinRows(t, m, 1)
+	m = typePalette(t, m, "deactivate")
+
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	m = updated.(app.Model)
+	require.NotNil(t, cmd)
+
+	completionMsg := cmd()
+	require.NotNil(t, completionMsg)
+
+	_, batched := m.Update(completionMsg)
+	require.NotNil(t, batched)
+
+	var toastText string
+	for _, msg := range drainCmd(batched) {
+		if tm, ok := msg.(shared.ToastMsg); ok {
+			toastText = tm.Text
+		}
+	}
+	assert.Contains(t, toastText, "00u_blank",
+		"summary must fall back to the User ID when Profile.Login is empty")
 }
 
 // drainCmd runs cmd() and unwraps any tea.BatchMsg it returns so
