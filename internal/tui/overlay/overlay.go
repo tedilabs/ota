@@ -63,10 +63,17 @@ func (m CmdPaletteModel) View() string {
 	body.WriteString("Commands:")
 	body.WriteByte('\n')
 	needle := strings.TrimPrefix(m.buffer, ":")
-	prefix := ":" + needle
-	for _, h := range paletteHints {
-		if needle == "" || strings.HasPrefix(h, prefix) {
+	if needle == "" {
+		for _, h := range paletteHints {
 			body.WriteString("  " + h + "\n")
+		}
+	} else {
+		stripped := make([]string, len(paletteHints))
+		for i, h := range paletteHints {
+			stripped[i] = strings.TrimPrefix(h, ":")
+		}
+		for _, h := range FuzzyRank(needle, stripped) {
+			body.WriteString("  :" + h + "\n")
 		}
 	}
 	body.WriteString("\n<Tab> complete · <Enter> run · <Esc> cancel")
