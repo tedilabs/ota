@@ -81,6 +81,10 @@ type Model struct {
 	cursor       int
 	nodes        []node
 	spinnerFrame int
+	// lastUpdated is stamped exactly once — the first time every branch
+	// settles — so the chrome's "updated HH:MM:SS" divider doesn't tick
+	// forward on every render. Cleared to the zero value on refresh.
+	lastUpdated time.Time
 
 	// Groups branch (UsersPort.ListGroups).
 	groupsState branchState
@@ -438,6 +442,8 @@ func (m Model) refresh() (tea.Model, tea.Cmd) {
 	m.policiesErr = nil
 	m.policiesRequested = false
 	m.groupPolicies = map[string][]policyRef{}
+	// Clear the timestamp too — rebuildTree re-stamps once branches settle.
+	m.lastUpdated = time.Time{}
 	if m.deps.UsersPort != nil {
 		m.groupsState = branchLoading
 		m.appLinksState = branchLoading
@@ -470,8 +476,12 @@ func (m Model) everyBranchDone() bool {
 
 // rebuildTree recomputes the flattened node slice from the current
 // fetch state. Called after every state transition so View can walk a
-// pre-computed slice.
+// pre-computed slice. Also stamps m.lastUpdated the first time every
+// branch is done — a stable "as-of" timestamp for the chrome divider.
 func (m *Model) rebuildTree() {
+	if m.lastUpdated.IsZero() && m.everyBranchDone() {
+		m.lastUpdated = m.now()
+	}
 	nodes := make([]node, 0, 32)
 	// Groups branch header.
 	groupsLabel := "Groups"
@@ -759,16 +769,18 @@ func (m Model) Count() (visible, total int) {
 // while any branch is still in-flight.
 func (m Model) Fetching() bool { return !m.everyBranchDone() }
 
-// LastUpdated satisfies app.LastUpdatedStater with the clock's now
-// whenever a fetch has landed — good enough for the divider timestamp.
-func (m Model) LastUpdated() time.Time {
-	if m.everyBranchDone() && m.groupsState == branchLoaded {
-		if m.deps.Clock != nil {
-			return m.deps.Clock.Now()
-		}
-		return time.Now()
+// LastUpdated satisfies app.LastUpdatedStater. Returns the stable
+// timestamp stamped by rebuildTree the first time all branches settled;
+// zero until then. Refresh clears it back to zero.
+func (m Model) LastUpdated() time.Time { return m.lastUpdated }
+
+// now reads the current time — via the injected Clock when present so
+// tests can pin it, otherwise the wall clock.
+func (m Model) now() time.Time {
+	if m.deps.Clock != nil {
+		return m.deps.Clock.Now()
 	}
-	return time.Time{}
+	return time.Now()
 }
 
 func errShort(err error) string {
@@ -776,10 +788,16 @@ func errShort(err error) string {
 		return ""
 	}
 	s := err.Error()
-	if len(s) > 80 {
-		s = s[:77] + "…"
+	if len(s) <= 80 {
+		return s
 	}
-	return s
+	// Slice by runes so a multi-byte UTF-8 char never gets chopped in
+	// the middle. Only convert when we actually have to shorten.
+	runes := []rune(s)
+	if len(runes) <= 80 {
+		return s
+	}
+	return string(runes[:77]) + "…"
 }
 
 func activeTokens() shared.Tokens {

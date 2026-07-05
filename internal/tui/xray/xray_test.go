@@ -9,11 +9,13 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tedilabs/ota/internal/clock"
 	"github.com/tedilabs/ota/internal/domain"
 	"github.com/tedilabs/ota/internal/service/fakes"
 	"github.com/tedilabs/ota/internal/testfx"
@@ -201,6 +203,57 @@ func Test_XRay_EnterOnGroup_EmitsOpenGroupDetail(t *testing.T) {
 	drilldown, ok := msg.(shared.OpenGroupDetailMsg)
 	require.Truef(t, ok, "expected shared.OpenGroupDetailMsg, got %T", msg)
 	assert.Equal(t, "00g_eng", drilldown.ID, "drill-down must carry the group's ID")
+}
+
+// Test_XRay_LastUpdated_StableAfterLoad pins a fake clock, drives the
+// model to quiescence, and asserts LastUpdated() returns a stable
+// non-zero timestamp — i.e., it does NOT re-read the clock on every
+// call. Advances the fake clock after the stamp and re-reads to
+// confirm no drift.
+func Test_XRay_LastUpdated_StableAfterLoad(t *testing.T) {
+	t.Parallel()
+
+	up := fakes.NewUsersPort(t)
+	up.ListGroupsFunc = func(_ context.Context, _ string) ([]domain.Group, error) {
+		return []domain.Group{
+			{ID: "00g_eng", Type: domain.GroupTypeOkta, Profile: domain.GroupProfile{Name: "acme-engineers"}},
+		}, nil
+	}
+	up.ListAppLinksFunc = func(_ context.Context, _ string) ([]domain.AppLink, error) { return nil, nil }
+
+	gp := fakes.NewGroupsPort(t)
+	gp.ListAppsFunc = func(_ context.Context, _ string) ([]domain.App, error) { return nil, nil }
+
+	rp := fakes.NewGroupRulesPort(t)
+	rp.ListFunc = func(_ context.Context, _ domain.GroupRulesQuery) (domain.Iterator[domain.GroupRule], error) {
+		return &sliceRules{}, nil
+	}
+
+	start := time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC)
+	fake := clock.NewFake(start)
+
+	m := xray.New(xray.Deps{
+		User:           makeUser(),
+		UsersPort:      up,
+		GroupsPort:     gp,
+		GroupRulesPort: rp,
+		Clock:          fake,
+		Width:          120,
+		Height:         30,
+	})
+	m = drive(t, m, m.Init())
+
+	first := m.LastUpdated()
+	require.False(t, first.IsZero(), "LastUpdated must be stamped once every branch settles")
+	assert.True(t, first.Equal(start), "LastUpdated must match the clock at the moment branches settled")
+
+	// Advance the fake clock; LastUpdated must NOT drift with it.
+	fake.Advance(30 * time.Second)
+	second := m.LastUpdated()
+	assert.True(t, second.Equal(first), "LastUpdated must be stable across successive reads (no drift)")
+
+	third := m.LastUpdated()
+	assert.True(t, third.Equal(first), "LastUpdated must remain stable on repeat reads")
 }
 
 // sliceRules implements domain.Iterator[GroupRule] over an in-memory slice.

@@ -141,24 +141,29 @@ func fetchPoliciesCmd(port domain.PoliciesPort) tea.Cmd {
 		var all []domain.Policy
 		// Every relevant type — Okta requires the query param. Iterate
 		// each RichRenderedPolicyType so the group→policy match covers
-		// the common policy families operators care about.
+		// the common policy families operators care about. The inner
+		// per-type loop is wrapped in a closure so `defer iter.Close()`
+		// fires even if we return early or panic mid-iteration.
 		for _, t := range domain.RichRenderedPolicyTypes() {
-			iter, err := port.List(ctx, domain.PoliciesQuery{Type: t, Limit: 200})
-			if err != nil {
-				return policiesErrMsg{err: err}
-			}
-			for {
-				p, more, err := iter.Next(ctx)
+			if errMsg := func() tea.Msg {
+				iter, err := port.List(ctx, domain.PoliciesQuery{Type: t, Limit: 200})
 				if err != nil {
-					iter.Close()
 					return policiesErrMsg{err: err}
 				}
-				if !more {
-					break
+				defer iter.Close()
+				for {
+					p, more, err := iter.Next(ctx)
+					if err != nil {
+						return policiesErrMsg{err: err}
+					}
+					if !more {
+						return nil
+					}
+					all = append(all, p)
 				}
-				all = append(all, p)
+			}(); errMsg != nil {
+				return errMsg
 			}
-			iter.Close()
 		}
 		return policiesLoadedMsg{policies: all}
 	}
