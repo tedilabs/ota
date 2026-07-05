@@ -813,6 +813,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// wherever the operator came from rather than silently
 		// dropping the trail.
 		if s, ok := screenFromName(msg.Target); ok {
+			if isWriteScreen(s) {
+				if blocked, cmd := m.blockedByReadOnly(); blocked {
+					return m, cmd
+				}
+			}
 			m.pushNav(s)
 			m.overlay = OverlayNone
 			updated, cmd := m.ensureScreen(m.active)

@@ -101,6 +101,27 @@ func Test_ReadOnly_PaletteResetPassword_BlockedWithToast(t *testing.T) {
 	assertReadOnlyToast(t, cmd)
 }
 
+// QW-2 — shared.OpenScreenMsg is the cross-screen drill-down path
+// (e.g., a Detail row jumping straight to an edit form). screenFromName
+// resolves write-screen aliases like "user-edit" / "edit" too, so this
+// handler must apply the same read-only gate SwitchScreenMsg and
+// ScreenChangeMsg use — otherwise a drill-down bypasses --readonly.
+func Test_ReadOnly_OpenScreenMsg_UserEdit_BlockedWithToast(t *testing.T) {
+	t.Parallel()
+	m := newReadOnlyApp(t)
+
+	before := app.ActiveScreenName(m)
+	updated, cmd := m.Update(shared.OpenScreenMsg{Target: "user-edit"})
+	updatedModel, ok := updated.(app.Model)
+	require.True(t, ok)
+
+	assert.Equal(t, before, app.ActiveScreenName(updatedModel),
+		"read-only mode must not push ScreenUserEdit via OpenScreenMsg")
+	assert.NotEqual(t, "user-edit", app.ActiveScreenName(updatedModel),
+		"active screen must not become user-edit under --readonly")
+	assertReadOnlyToast(t, cmd)
+}
+
 // QW-2 — the READONLY chrome badge shows up in the rendered View so
 // operators can see the guardrail at a glance.
 func Test_ReadOnly_View_StampsReadOnlyBadge(t *testing.T) {
