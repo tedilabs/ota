@@ -2114,10 +2114,7 @@ func (m ListModel) now() time.Time {
 
 // activeTokens picks the right token set per NO_COLOR.
 func activeTokens() shared.Tokens {
-	if shared.MonochromeEnabled() {
-		return shared.Monochrome()
-	}
-	return shared.Dark()
+	return shared.ActiveTokens()
 }
 
 // visible applies the active filter (case-insensitive substring match on

@@ -585,7 +585,7 @@ func fetchAuthsCmd(port domain.AuthenticatorsPort) tea.Cmd {
 
 // activeTokens picks the active theme. Mirrors the App Shell helper.
 func activeTokens() shared.Tokens {
-	return shared.PickTheme(shared.ResolveTheme(""))
+	return shared.ActiveTokens()
 }
 
 var _ tea.Model = ListModel{}

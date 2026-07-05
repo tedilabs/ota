@@ -1219,12 +1219,11 @@ func strconvI(n int) string {
 	return string(buf[i:])
 }
 
-// activeTokens picks the right token set per NO_COLOR.
+// activeTokens picks the right token set. MW-10 — routed through
+// shared.ActiveTokens so `:skin` / --skin hot-swaps land on the next
+// render. NO_COLOR still short-circuits inside ActiveTokens.
 func activeTokens() shared.Tokens {
-	if shared.MonochromeEnabled() {
-		return shared.Monochrome()
-	}
-	return shared.Dark()
+	return shared.ActiveTokens()
 }
 
 // now returns the current time, preferring the injected clock.

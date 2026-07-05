@@ -57,6 +57,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		pollSec     = fs.Int("poll-interval", 0, "override Logs tail poll interval in seconds")
 		showVersion = fs.Bool("version", false, "print version and exit")
 		checkMode   = fs.Bool("check", false, "probe Okta API once and print a plain-text diagnostic (no TUI)")
+		skinName    = fs.String("skin", "", "theme skin name (dark / light / high-contrast, or a custom skin under ~/.config/ota/skins)")
 	)
 	if err := fs.Parse(args); err != nil {
 		// flag.ErrHelp is not an error — user asked for help.
@@ -103,6 +104,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		TokenEnv:   *tokenEnv,
 		Debug:      *debugMode,
 		PollSec:    *pollSec,
+		Skin:       *skinName,
 	})
 
 	var rootModel tea.Model = wireModel

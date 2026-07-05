@@ -29,6 +29,7 @@ type WireInput struct {
 	TokenEnv   string
 	Debug      bool
 	PollSec    int
+	Skin       string
 }
 
 // Wire is the single explicit dependency-assembly point. It loads config,
@@ -134,6 +135,9 @@ func Wire(ctx context.Context, in WireInput) (app.Model, config.Config, error) {
 		// override via cfg.OktaStatusEndpoint when self-hosted Okta
 		// orgs run a different statuspage (rare).
 		OktaStatusEndpoint: oktastatus.DefaultEndpoint,
+		// MW-10 — forward the CLI `--skin` flag. Empty string falls
+		// back to the default dark palette.
+		Skin: in.Skin,
 	})
 	return model, cfg, nil
 }
