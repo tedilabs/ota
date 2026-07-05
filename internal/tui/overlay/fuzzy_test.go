@@ -105,3 +105,17 @@ func Test_FuzzyScore_TighterSpanScoresHigher(t *testing.T) {
 	assert.Greater(t, tight, loose,
 		"tighter matched span must score higher")
 }
+
+// `Ⱥ` is 2 bytes; its lowercase `ⱥ` is 3 bytes. Byte-indexing on the
+// lowercased form would walk past the original candidate's slice and
+// panic. Rune-slice iteration keeps the indexes aligned.
+func Test_FuzzyScore_UnicodeLengthChange(t *testing.T) {
+	t.Parallel()
+	assert.NotPanics(t, func() {
+		_, _ = overlay.FuzzyScore("k", "Ⱥk")
+	}, "length-changing unicode casefolds must not panic FuzzyScore")
+	// The lowercased `ⱥk` still contains a `k`, so the match should succeed.
+	score, ok := overlay.FuzzyScore("k", "Ⱥk")
+	assert.True(t, ok, "`k` matches inside `Ⱥk` after rune-safe iteration")
+	assert.Greater(t, score, 0)
+}

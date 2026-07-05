@@ -25,6 +25,17 @@ var paletteHints = []string{
 	":apilog", ":debug", ":help", ":quit",
 }
 
+// paletteHintsStripped is paletteHints with the leading ":" removed —
+// FuzzyRank operates on the bare needle. Pre-computed at package init
+// so we don't re-allocate on every View() (invoked per keystroke).
+var paletteHintsStripped = func() []string {
+	out := make([]string, len(paletteHints))
+	for i, h := range paletteHints {
+		out[i] = strings.TrimPrefix(h, ":")
+	}
+	return out
+}()
+
 // CmdPaletteModel renders the `:` prompt with in-progress input and command
 // hints. Real command parsing happens in internal/app when Enter is pressed.
 type CmdPaletteModel struct {
@@ -68,11 +79,7 @@ func (m CmdPaletteModel) View() string {
 			body.WriteString("  " + h + "\n")
 		}
 	} else {
-		stripped := make([]string, len(paletteHints))
-		for i, h := range paletteHints {
-			stripped[i] = strings.TrimPrefix(h, ":")
-		}
-		for _, h := range FuzzyRank(needle, stripped) {
+		for _, h := range FuzzyRank(needle, paletteHintsStripped) {
 			body.WriteString("  :" + h + "\n")
 		}
 	}

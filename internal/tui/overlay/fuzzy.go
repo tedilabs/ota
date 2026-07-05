@@ -16,12 +16,18 @@ import (
 // candidate; (0, false) otherwise. Tighter matched spans + a prefix bonus
 // (match starts at candidate[0]) + case-preserving matches score higher.
 // Empty input returns (0, true) so callers can treat "no filter" uniformly.
+//
+// Works on rune slices rather than byte-indexed strings so length-changing
+// unicode casefolds (e.g., `Ⱥ`→`ⱥ` — 2 bytes → 3 bytes) can't blow the
+// candidate string index past its bounds.
 func FuzzyScore(input, candidate string) (int, bool) {
 	if input == "" {
 		return 0, true
 	}
-	li := strings.ToLower(input)
-	lc := strings.ToLower(candidate)
+	ri := []rune(input)
+	rc := []rune(candidate)
+	li := []rune(strings.ToLower(input))
+	lc := []rune(strings.ToLower(candidate))
 
 	firstIdx, lastIdx := -1, -1
 	caseMatches := 0
@@ -34,7 +40,7 @@ func FuzzyScore(input, candidate string) (int, bool) {
 			firstIdx = ci
 		}
 		lastIdx = ci
-		if candidate[ci] == input[ii] {
+		if ci < len(rc) && ii < len(ri) && rc[ci] == ri[ii] {
 			caseMatches++
 		}
 		ii++
