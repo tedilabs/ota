@@ -32,7 +32,7 @@ established for Kubernetes to Okta's identity model.
 
 Recorded with [charmbracelet/vhs](https://github.com/charmbracelet/vhs). The `.tape`
 source scripts live in [`docs/tapes/`](docs/tapes/); see [`docs/tapes/README.md`](docs/tapes/README.md)
-for regeneration instructions (`brew install vhs && vhs docs/tapes/*.tape`). If the
+for regeneration instructions. If the
 GIFs below appear broken, that means the tapes have not been rendered yet against a
 tenant — the tape scripts are the source of truth.
 
