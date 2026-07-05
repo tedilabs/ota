@@ -88,6 +88,9 @@ const zshCompletion = `#compdef ota
 # zsh completion for ota                                  -*- shell-script -*-
 
 _ota() {
+    # _arguments -C writes to $context, $state, and $line; declare them
+    # local so completing ota does not leak into the caller's shell.
+    local context state line
     local -a flags subcmds
     flags=(
         '--config[explicit path to config.yaml (overrides XDG)]:path:_files'

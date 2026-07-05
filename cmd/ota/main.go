@@ -47,16 +47,6 @@ func scrubbedRecover(w *os.File) {
 // It returns the process exit code. Streams are injected so tests can capture
 // --help / -version output.
 func run(args []string, stdout, stderr *os.File) int {
-	// `ota completion <shell>` is a positional subcommand — handle it before
-	// the flag parser rejects the non-dash argument.
-	if len(args) > 0 && args[0] == "completion" {
-		shell := ""
-		if len(args) > 1 {
-			shell = args[1]
-		}
-		return runCompletion(shell, stdout, stderr)
-	}
-
 	fs := flag.NewFlagSet("ota", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	var (
@@ -75,6 +65,13 @@ func run(args []string, stdout, stderr *os.File) int {
 		}
 		fmt.Fprintln(stderr, "ota:", err)
 		return 2
+	}
+
+	// `ota completion <shell>` is a positional subcommand. Handle it after
+	// flag parsing so `ota --profile dev completion bash` still routes to
+	// the completion writer instead of booting the TUI.
+	if fs.NArg() > 0 && fs.Arg(0) == "completion" {
+		return runCompletion(fs.Arg(1), stdout, stderr)
 	}
 
 	if *showVersion {

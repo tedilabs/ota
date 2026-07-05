@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"io"
+	"os"
 	"strings"
 	"testing"
 
@@ -88,4 +90,49 @@ func Test_RunCompletion_UnknownShell_ExitsUsage(t *testing.T) {
 	assert.Empty(t, stdout.String(), "no completion script on error")
 	assert.Contains(t, stderr.String(), "powershell",
 		"error must echo the bad shell name so the operator can spot the typo")
+}
+
+// Test_Run_CompletionAfterGlobalFlags_StillPrintsScript is the regression
+// guard for the review comment: an earlier version routed `completion`
+// only when it was the FIRST positional argument, so
+// `ota --profile foo completion bash` fell through to the TUI boot path
+// instead of writing the script. flag parsing must consume `--profile foo`
+// first, then the completion subcommand check should still fire.
+func Test_Run_CompletionAfterGlobalFlags_StillPrintsScript(t *testing.T) {
+	stdout := captureFile(t)
+	stderr := captureFile(t)
+
+	code := run([]string{"--profile", "foo", "completion", "bash"}, stdout.write, stderr.write)
+	stdout.write.Close()
+	stderr.write.Close()
+
+	require.Equal(t, 0, code, "global flag before `completion` must still exit 0")
+	assert.Contains(t, stdout.read(), "_ota()",
+		"global flag before `completion` must still print the bash script, not launch the TUI")
+	assert.Empty(t, stderr.read(), "no stderr on success")
+}
+
+// fileCapture wraps an os.Pipe pair so a test can hand run() a real
+// *os.File for stdout/stderr and still read what was written. The
+// completion scripts are ~1KB, well under the pipe buffer, so this
+// stays synchronous.
+type fileCapture struct {
+	write *os.File
+	r     *os.File
+}
+
+func captureFile(t *testing.T) fileCapture {
+	t.Helper()
+	r, w, err := os.Pipe()
+	require.NoError(t, err, "os.Pipe must succeed for the capture helper")
+	t.Cleanup(func() {
+		_ = r.Close()
+		_ = w.Close()
+	})
+	return fileCapture{write: w, r: r}
+}
+
+func (f fileCapture) read() string {
+	b, _ := io.ReadAll(f.r)
+	return string(b)
 }
