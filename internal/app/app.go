@@ -259,6 +259,16 @@ type pendingUserAction struct {
 	User domain.User
 }
 
+// pendingBulkUserAction is the multi-target sibling — populated when
+// the active screen publishes ≥1 rows in SelectedUsers() (MW-8). One
+// of pendingAction / pendingBulkAction is set at any time; the
+// confirm modal renders whichever is populated and the runner
+// dispatches sequentially against the whole slice.
+type pendingBulkUserAction struct {
+	Kind  UserActionKind
+	Users []domain.User
+}
+
 // RuleActionKind classifies the Group Rule lifecycle action a
 // confirmation modal is gating (issue #188 v0.2.2). Mirrors
 // UserActionKind for the Group Rules screen — Activate /
@@ -341,6 +351,14 @@ type SelectedRuleStater interface {
 // confirmation modal (issue #125).
 type SelectedUserStater interface {
 	SelectedUser() (domain.User, bool)
+}
+
+// BulkSelectedUsersStater is implemented by screens that publish an
+// explicit multi-select set (MW-8). openActionConfirm consults it
+// before the single-user path — non-empty result routes into the
+// bulk runner, empty falls back to SelectedUserStater.
+type BulkSelectedUsersStater interface {
+	SelectedUsers() []domain.User
 }
 
 // Deps bundles the App Shell's runtime dependencies.
@@ -456,6 +474,11 @@ type Model struct {
 	// `:reset-factors` while the confirmation modal is open. Cleared
 	// when the modal closes either way.
 	pendingAction pendingUserAction
+
+	// pendingBulkAction is the multi-target sibling (MW-8). At most
+	// one of pendingAction / pendingBulkAction is set at a time —
+	// the confirm modal renders whichever holds a non-zero Kind.
+	pendingBulkAction pendingBulkUserAction
 
 	// pendingRule is the Group Rule counterpart of pendingAction
 	// (issue #188 v0.2.2). Only one of pendingAction / pendingRule
@@ -709,6 +732,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.openRuleActionConfirm(RuleActionDelete)
 		}
 		return m, nil
+	case bulkUserCompletedMsg:
+		// MW-8 — bulk runner finished. Fan out: summary toast (info),
+		// selection clear so the active list drops its pinned rows,
+		// and a refresh so the list reflects the new server state
+		// without waiting for the auto-tick.
+		toast := toastInfo(msg.summary)
+		return m, tea.Batch(
+			func() tea.Msg { return toast },
+			func() tea.Msg { return shared.ClearSelectionMsg{} },
+			refreshScreenCmd(),
+		)
 	case actionCompletedMsg:
 		// Issue #192 v0.2.3 — destructive op finished. Surface the
 		// toast AND fan out a screen refresh so the list / detail
@@ -1542,6 +1576,12 @@ func (m Model) renderQuitConfirmModal(tk shared.Tokens) string {
 // v0.2.4). Mirrors the format the palette help and quit-confirm use,
 // so the visual language stays consistent.
 func (m Model) renderActionConfirmModal(tk shared.Tokens) string {
+	// MW-8 — bulk wording splices a per-login preview onto a
+	// dedicated modal path so operators see exactly who the confirm
+	// hits before the port fires.
+	if m.pendingBulkAction.Kind != UserActionNone {
+		return m.renderBulkActionConfirmModal(tk)
+	}
 	var label, target string
 	switch {
 	case m.pendingRule.Kind != RuleActionNone:
@@ -1588,6 +1628,58 @@ func (m Model) renderActionConfirmModal(tk shared.Tokens) string {
 	}
 	return shared.MountModal(shared.ModalIn{
 		Title:  "Confirm action",
+		Body:   body,
+		Footer: "y / Enter to confirm — n / Esc to cancel",
+		Tone:   shared.ModalToneDanger,
+		Width:  width,
+		Tokens: tk,
+	})
+}
+
+// renderBulkActionConfirmModal is the MW-8 sibling of the single-
+// user confirm — the headline reads "Deactivate 5 users?" and the
+// body previews the first 3 logins followed by "… and N more" when
+// the set is larger. Operators see exactly who the confirm will hit
+// before the port fires.
+func (m Model) renderBulkActionConfirmModal(tk shared.Tokens) string {
+	label := userActionLabel(m.pendingBulkAction.Kind)
+	users := m.pendingBulkAction.Users
+	n := len(users)
+	suffix := "users"
+	if n == 1 {
+		suffix = "user"
+	}
+	headline := tk.Danger.Render(label) + " for " +
+		tk.Accent.Render(itoaSimple(n)+" "+suffix) + "?"
+	var b strings.Builder
+	b.WriteString(headline)
+	preview := 3
+	if preview > n {
+		preview = n
+	}
+	for i := 0; i < preview; i++ {
+		login := users[i].Profile.Login
+		if login == "" {
+			login = users[i].ID
+		}
+		b.WriteString("\n  • ")
+		b.WriteString(login)
+	}
+	if n > preview {
+		b.WriteString("\n  " + tk.Muted.Render("… and "+itoaSimple(n-preview)+" more"))
+	}
+	body := b.String()
+	width := 60
+	for _, line := range strings.Split(body, "\n") {
+		if w := shared.VisibleWidth(line) + 6; w > width {
+			width = w
+		}
+	}
+	if cap := clampWidth(m.width) - 8; cap > 0 && width > cap {
+		width = cap
+	}
+	return shared.MountModal(shared.ModalIn{
+		Title:  "Confirm bulk action",
 		Body:   body,
 		Footer: "y / Enter to confirm — n / Esc to cancel",
 		Tone:   shared.ModalToneDanger,
@@ -1900,6 +1992,17 @@ func (m Model) composeChromeBadges() []shared.ChromeBadge {
 	var out []shared.ChromeBadge
 	if m.overlay == OverlayActionConfirm {
 		switch {
+		case m.pendingBulkAction.Kind != UserActionNone:
+			// MW-8 — the ACTION badge stamps the target count so
+			// operators glance at the chrome and read "5 users about
+			// to be deactivated" without reading the modal body.
+			label := userActionLabel(m.pendingBulkAction.Kind) +
+				" (" + itoaSimple(len(m.pendingBulkAction.Users)) + ")"
+			out = append(out, shared.ChromeBadge{
+				Key:   "ACTION",
+				Value: label,
+				Tone:  shared.BadgeDanger,
+			})
 		case m.pendingRule.Kind != RuleActionNone:
 			out = append(out, shared.ChromeBadge{
 				Key:   "ACTION",
@@ -2839,6 +2942,18 @@ func (m Model) handlePaletteKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m.openActionConfirm(UserActionUnlock)
 		case paletteCmdResetFactors:
 			return m.openActionConfirm(UserActionResetFactors)
+		case paletteCmdActivate:
+			return m.openActionConfirm(UserActionActivate)
+		case paletteCmdDeactivate:
+			return m.openActionConfirm(UserActionDeactivate)
+		case paletteCmdExpirePassword:
+			return m.openActionConfirm(UserActionExpirePassword)
+		case paletteCmdDelete:
+			return m.openActionConfirm(UserActionDelete)
+		case paletteCmdSuspend:
+			return m.openActionConfirm(UserActionSuspend)
+		case paletteCmdUnsuspend:
+			return m.openActionConfirm(UserActionUnsuspend)
 		case paletteCmdPolicyType:
 			// Issue #165: jump straight to the typed list, replacing
 			// any existing Policies wrapper so the picker doesn't
@@ -2927,6 +3042,8 @@ func paletteCommandPool() []string {
 		"administrator",
 		"unmask", "mask",
 		"reset-password", "unlock", "reset-mfa",
+		"activate", "deactivate", "expire-password", "delete",
+		"suspend", "unsuspend",
 		// REQ-W01: `:edit` is the canonical SCR-012 palette entry
 		// (TUI_DESIGN §3.4 / §11.2a). Surfaced in autocomplete so
 		// operators discover it via Tab.
@@ -3000,6 +3117,12 @@ func (m Model) handleOverlayKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			// refresh after the action completes so the operator
 			// sees the new state without waiting for the next
 			// auto-tick.
+			if m.pendingBulkAction.Kind != UserActionNone {
+				ba := m.pendingBulkAction
+				m.pendingBulkAction = pendingBulkUserAction{}
+				m.overlay = OverlayNone
+				return m, runBulkUserActionCmd(m.deps.UsersPort, ba)
+			}
 			if m.pendingRule.Kind != RuleActionNone {
 				ra := m.pendingRule
 				m.pendingRule = pendingRuleAction{}
@@ -3030,6 +3153,7 @@ func (m Model) handleOverlayKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, runUserActionCmd(m.deps.UsersPort, action)
 		case cancelled:
 			m.pendingAction = pendingUserAction{}
+			m.pendingBulkAction = pendingBulkUserAction{}
 			m.pendingRule = pendingRuleAction{}
 			m.pendingPolicy = pendingPolicyAction{}
 			m.pendingApp = pendingAppAction{}
@@ -3207,10 +3331,17 @@ const (
 	paletteCmdUnmask
 	paletteCmdMask
 	// Users lifecycle actions (issue #125). Each opens a confirmation
-	// modal targeting the active screen's selected user.
+	// modal targeting the active screen's selected user (or the
+	// multi-select set — MW-8).
 	paletteCmdResetPassword
 	paletteCmdUnlock
 	paletteCmdResetFactors
+	paletteCmdActivate
+	paletteCmdDeactivate
+	paletteCmdExpirePassword
+	paletteCmdDelete
+	paletteCmdSuspend
+	paletteCmdUnsuspend
 	// paletteCmdPolicyType opens ScreenPolicies straight on a list
 	// for the given PolicyType — issue #165 (`:okta-sign-on`,
 	// `:password-policy`, etc.).
@@ -3277,6 +3408,18 @@ func resolvePaletteCommand(raw string) (kind paletteCmdKind, screen Screen, arg 
 		return paletteCmdUnlock, 0, "", true
 	case "reset-mfa", "reset-factors", "reset_mfa", "reset_factors", "resetfactors":
 		return paletteCmdResetFactors, 0, "", true
+	case "activate":
+		return paletteCmdActivate, 0, "", true
+	case "deactivate":
+		return paletteCmdDeactivate, 0, "", true
+	case "expire-password", "expire_password", "expirepassword":
+		return paletteCmdExpirePassword, 0, "", true
+	case "delete":
+		return paletteCmdDelete, 0, "", true
+	case "suspend":
+		return paletteCmdSuspend, 0, "", true
+	case "unsuspend":
+		return paletteCmdUnsuspend, 0, "", true
 	case "apilog", "api-log", "api_log", "apitimeline":
 		return paletteCmdAPILog, 0, "", true
 	case "xray", "x-ray", "x_ray":

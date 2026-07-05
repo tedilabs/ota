@@ -154,6 +154,13 @@ type ActionItem struct {
 // the users list can emit it without an app→tui→app cycle.
 type RunUserActionMsg struct{ Kind string }
 
+// ClearSelectionMsg tells list screens to drop any multi-select
+// state (MW-8). Emitted by the App Shell after a bulk lifecycle
+// action completes successfully so the operator lands on a clean
+// list — they intentionally acted on those N rows and the row IDs
+// should not stay armed for the next action.
+type ClearSelectionMsg struct{}
+
 // RunRuleActionMsg is the Group Rule counterpart to
 // RunUserActionMsg (issue #188 v0.2.2). Kind ∈ {"activate",
 // "deactivate", "delete"}.
