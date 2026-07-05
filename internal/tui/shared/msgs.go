@@ -110,6 +110,12 @@ type OpenPolicyStatusPickerMsg struct{ Policy domain.Policy }
 type OpenAppStatusPickerMsg struct{ App domain.App }
 type OpenAuthenticatorStatusPickerMsg struct{ Authenticator domain.Authenticator }
 
+// OpenXRayMsg opens the XRay dependency-tree screen for the given
+// user (MW-1). Carries the whole User so the screen renders the
+// operator's target in the header without waiting on a fetch. Pushed
+// by the Users list / detail on `x` and by the `:xray` palette command.
+type OpenXRayMsg struct{ User domain.User }
+
 // OpenLogsMsg switches the active screen to Logs and pre-fills the
 // server-side `filter=` parameter with `Filter` (an Okta System Log
 // filter expression, e.g., `target.id eq "00uABC"`) so the operator
