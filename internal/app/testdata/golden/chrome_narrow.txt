@@ -1,5 +1,5 @@
 ╭────────────────────────────────────────────────────────────────────────────────────────╮
-│ ota v0.1.14 · acme.okta.com [prod]                                      [RL: ok]    UTC│
+│ ota dev · acme.okta.com [prod]                                          [RL: ok]    UTC│
 ├─ Users ────────────────────────────────────────────────────────────────────────────────┤
 │   LOGIN                    NICKNAME     DIVISION     DEPARTMENT   TITLE                │
 │                                                                                        │
