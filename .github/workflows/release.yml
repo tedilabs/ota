@@ -69,7 +69,6 @@ jobs:
         env:
           # Default GITHUB_TOKEN is enough for the Release + GHCR push.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # PAT scoped `repo` on tedilabs/homebrew-tap so the Homebrew
-          # formula bump can land. Skip if you haven't created the tap
-          # yet — comment out the `brews:` block in .goreleaser.yaml.
-          HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+          # Org-level PAT (HOMEBREW_TAP_TOKEN) scoped to tedilabs/homebrew-tap
+          # so the Homebrew cask bump can land.
+          HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}

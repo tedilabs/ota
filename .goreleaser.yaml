@@ -48,6 +48,8 @@ builds:
 # a single artifact that runs on both Apple Silicon and Intel.
 universal_binaries:
   - id: ota-universal
+    ids:
+      - ota # source build to lipo; without this the block matches nothing
     name_template: ota
     replace: false # keep per-arch artifacts too, for direct downloads
 
