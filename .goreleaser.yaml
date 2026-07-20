@@ -138,43 +138,43 @@ release:
     docker run --rm -it -e OKTA_API_TOKEN=$OKTA_API_TOKEN ghcr.io/tedilabs/ota:{{ .Tag }}
     ```
 
-# Homebrew tap (v2.16+ uses `homebrew_casks`, the replacement for the
-# deprecated `brews:` block). Requires a separate repo
-# `tedilabs/homebrew-tap` and a PAT in CI exposed as
-# HOMEBREW_TAP_GITHUB_TOKEN (write access to that repo). End-user
-# install:
+# Homebrew tap — a formula (not a cask), matching how tedilabs/tfvault
+# ships. Formula-installed binaries are built/extracted by brew itself
+# rather than downloaded as a macOS app bundle, so they skip the
+# Gatekeeper quarantine that forced the cask's `xattr` post-install hook.
+# Requires the `tedilabs/homebrew-tap` repo and a PAT in CI exposed as
+# HOMEBREW_TAP_GITHUB_TOKEN. End-user install:
 #
-#   brew tap tedilabs/tap
-#   brew install ota          # routes to the cask automatically on Homebrew 4+
-homebrew_casks:
+#   brew install tedilabs/tap/ota
+brews:
   - name: ota
     ids:
       - default
-    binaries:
-      - ota
-    homepage: https://github.com/tedilabs/ota
-    description: A k9s-style terminal UI for Okta Workforce Identity.
     repository:
       owner: tedilabs
       name: homebrew-tap
       branch: main
       token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
-      pull_request:
-        enabled: false # push directly on tag; flip to true to open a PR instead
-    directory: Casks
+    directory: Formula
+    homepage: https://github.com/tedilabs/ota
+    description: A k9s-style terminal UI for Okta Workforce Identity.
+    license: Apache-2.0
+    commit_msg_template: "feat: update {{ .ProjectName }} to {{ .Tag }}"
     commit_author:
       name: tedilabs-bot
       email: bot@tedilabs.dev
-    # Unsigned binaries downloaded by Homebrew get Gatekeeper-quarantined
-    # on macOS, which makes `ota` fail with "cannot be opened because the
-    # developer cannot be verified". Strip the quarantine bit post-install
-    # so first-run is friction-free until we ship proper code signing.
-    hooks:
-      post:
-        install: |
-          if OS.mac?
-            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/ota"]
-          end
+    install: |
+      bin.install "ota"
+    caveats: |
+      Configure a profile before first run — either point at your org
+      with environment variables:
+        export OKTA_ORG_URL=https://your-org.okta.com
+        export OKTA_API_TOKEN=...
+
+      or write ~/.config/ota/config.yaml. Then launch with:
+        ota
+    test: |
+      assert_match version.to_s, shell_output("#{bin}/ota --version")
 
 # Multi-arch container images, pushed to GHCR. dockers_v2 supersedes
 # the legacy `dockers:` + `docker_manifests:` pair — buildx assembles

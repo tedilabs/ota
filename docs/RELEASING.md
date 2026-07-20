@@ -9,7 +9,7 @@ Multi-arch build + distribution pipeline. Single source of truth is
 | Channel | Artifact | Tagged as |
 |---|---|---|
 | GitHub Releases | `ota_<version>_<os>_<arch>.tar.gz` (+`.zip` for windows) + `checksums.txt` + SBOMs | `v<X.Y.Z>` |
-| Homebrew tap | `Casks/ota.rb` formula in `tedilabs/homebrew-tap` | latest only |
+| Homebrew tap | `Formula/ota.rb` in `tedilabs/homebrew-tap` | latest only |
 | GHCR | `ghcr.io/tedilabs/ota:<X.Y.Z>` + `ghcr.io/tedilabs/ota:latest` (multi-arch manifest list) | both |
 | `install.sh` | served from `main`; downloads the matching GitHub Release tarball + verifies checksums | latest by default, `--version vX.Y.Z` to pin |
 
@@ -55,11 +55,16 @@ GitHub UI → Actions → **release** → Run workflow → optionally pin a
 | Secret | Scope | Purpose |
 |---|---|---|
 | `GITHUB_TOKEN` | auto-injected | GitHub Releases + GHCR push |
-| `HOMEBREW_TAP_GITHUB_TOKEN` | PAT, `repo` on `tedilabs/homebrew-tap` | Push the cask formula update |
+| `HOMEBREW_TAP_TOKEN` | org-level PAT, `repo` on `tedilabs/homebrew-tap` | Push the formula update (exposed to GoReleaser as `HOMEBREW_TAP_GITHUB_TOKEN`) |
 
 The Homebrew tap repo (`tedilabs/homebrew-tap`) must exist before the
-first tag. If it doesn't, comment out the `homebrew_casks:` block in
+first tag. If it doesn't, comment out the `brews:` block in
 `.goreleaser.yaml` for that release.
+
+`goreleaser check` flags `brews:` as deprecated in favour of
+`homebrew_casks:`. It still builds correctly (verified on v2.17), and we
+stay on the formula to match `tedilabs/tfvault`; revisit if GoReleaser
+actually drops it in v3.
 
 ## Local dry-run
 
@@ -77,7 +82,7 @@ goreleaser build --single-target --snapshot --clean
 goreleaser release --snapshot --clean --skip=publish
 
 # Just the docker images (requires docker + buildx).
-goreleaser release --snapshot --clean --skip=archive,checksum,homebrew_casks
+goreleaser release --snapshot --clean --skip=archive,checksum,brew
 ```
 
 GoReleaser detects "snapshot" mode and stamps a synthetic version
@@ -112,8 +117,8 @@ tar -xzf ota_*_macos_arm64.tar.gz
 
 | Symptom | Likely cause |
 |---|---|
-| `goreleaser check` fails with "DEPRECATED" | bump the YAML to the latest schema; see [deprecations](https://goreleaser.com/deprecations/) |
+| `goreleaser check` fails with "DEPRECATED" | expected for `brews:` (see Required secrets above); for anything else, bump the YAML to the latest schema — see [deprecations](https://goreleaser.com/deprecations/) |
 | GHCR push 401 | The release workflow forgot to `docker login ghcr.io`; check `release.yml` |
 | Homebrew step 403 / 404 | `HOMEBREW_TAP_GITHUB_TOKEN` missing / expired, or the tap repo doesn't exist |
-| `ota` won't open on macOS via brew install | Gatekeeper quarantine — the cask's `xattr -dr` post-install hook should clear it; verify the hook ran |
+| `ota` won't open on macOS via brew install | Gatekeeper quarantine — formula installs normally avoid it; if it recurs, clear with `xattr -dr com.apple.quarantine $(which ota)` |
 | Empty release notes | the changelog filter dropped every commit; loosen the `exclude:` rules in `.goreleaser.yaml` |
