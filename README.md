@@ -58,24 +58,25 @@ Upgrade with `brew upgrade ota`. The tap also carries
 
 ### mise
 
-ota installs through mise's [`ubi`](https://mise.jdx.dev/dev-tools/backends/ubi.html)
-backend, which pulls straight from GitHub Releases:
+Install through the [`github`](https://mise.jdx.dev/dev-tools/backends/github.html)
+backend, which resolves release archives straight from GitHub:
 
 ```bash
-mise use -g ubi:tedilabs/ota          # latest
-mise use -g ubi:tedilabs/ota@0.1.2    # pinned
+mise use -g github:tedilabs/ota          # latest
+mise use -g github:tedilabs/ota@0.1.2    # pinned
 ```
 
 Or add it to a project's `mise.toml`:
 
 ```toml
 [tools]
-"ubi:tedilabs/ota" = "latest"
+"github:tedilabs/ota" = "latest"
 ```
 
 > An [aqua-registry entry](https://github.com/aquaproj/aqua-registry/pull/57296)
-> is pending review. Once merged, `mise use -g aqua:tedilabs/ota` will work too
-> and will additionally verify release checksums.
+> is pending review. Once it merges, `mise use -g aqua:tedilabs/ota` will work
+> as well and will additionally verify the release checksums — the same pair of
+> backends [`tfvault`](https://github.com/tedilabs/tfvault) offers.
 
 ### Install script
 
