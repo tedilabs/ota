@@ -67,6 +67,13 @@ func run(args []string, stdout, stderr *os.File) int {
 		return 2
 	}
 
+	// `ota completion <shell>` is a positional subcommand. Handle it after
+	// flag parsing so `ota --profile dev completion bash` still routes to
+	// the completion writer instead of booting the TUI.
+	if fs.NArg() > 0 && fs.Arg(0) == "completion" {
+		return runCompletion(fs.Arg(1), stdout, stderr)
+	}
+
 	if *showVersion {
 		fmt.Fprintf(stdout, "ota %s (commit %s, built %s)\n", version.Tag, version.Commit, version.BuildTime)
 		return 0
