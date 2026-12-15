@@ -503,6 +503,8 @@ func screenSpecificHelpEntries(screen string) []helpEntry {
 			{"s", "change status (pick from valid transitions)"},
 			{"x", "XRay: Groups → Rules / Policies / Apps"},
 			{"l", "open Logs scoped to this user"},
+			{"Space", "toggle multi-select on cursor row"},
+			{"V", "visual multi-select (j/k extends)"},
 			{"Shift+S", "sort by STATUS"},
 			{"Shift+N", "sort by NAME (login)"},
 			{"Shift+L", "sort by LAST LOGIN"},
@@ -511,6 +513,10 @@ func screenSpecificHelpEntries(screen string) []helpEntry {
 			{":unlock", "clear LOCKED_OUT state"},
 			{":reset-mfa", "remove enrolled MFA factors"},
 			{":xray", "XRay tree (uses cursor user)"},
+			{":deactivate", "deprovision selected user(s)"},
+			{":activate", "activate selected user(s)"},
+			{":suspend", "suspend selected user(s)"},
+			{":delete", "permanent delete (DEPROVISIONED only)"},
 		}
 	case "groups":
 		return []helpEntry{

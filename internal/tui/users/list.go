@@ -164,6 +164,28 @@ type ListModel struct {
 	// failedAt timestamps the most recent failed action per row id
 	// (#U11 v0.2.4). Drives the RowDanger flash for HighlightWindow.
 	failedAt map[string]time.Time
+
+	// selected is the multi-select set (MW-8). Populated by Space /
+	// V-visual and consumed by SelectedUsers() so the App Shell can
+	// fan a bulk lifecycle action across every ID. Cleared on Esc,
+	// screen change, RefreshScreenMsg, and after a successful bulk
+	// completion.
+	selected map[string]struct{}
+	// bulkVisual is the list-level Vim Visual mode toggled by upper-
+	// case `V`. While active, j/k extend the selection range from
+	// bulkVisualAnchor to the current cursor position. Distinct from
+	// detailVisual which lives inside the detail body.
+	bulkVisual bool
+	// bulkVisualAnchor pins the visible-slice index at which V was
+	// pressed. j/k moves the cursor and the range [anchor, cursor]
+	// (order-independent) becomes the new visual span.
+	bulkVisualAnchor int
+	// bulkVisualBase snapshots `selected` at the moment V was pressed
+	// so cursor movement recomputes the total set as `base ∪ range`.
+	// Moving `k` backwards past the anchor properly trims the visual
+	// range without also unselecting rows the operator had already
+	// pinned before entering Visual mode.
+	bulkVisualBase map[string]struct{}
 }
 
 // Fetching implements app.FetchingStater (#U10 v0.2.4).
@@ -279,6 +301,22 @@ func (m ListModel) LastUpdated() time.Time { return m.lastUpdated }
 // read every transient mode in one slot.
 func (m ListModel) StatusBadges() []shared.ChromeBadge {
 	var out []shared.ChromeBadge
+	if n := len(m.selected); n > 0 {
+		// MW-8 — surface the multi-select count so operators always
+		// see how many rows the next `s` / `:deactivate` will hit.
+		out = append(out, shared.ChromeBadge{
+			Key:   "SEL",
+			Value: strconv.Itoa(n),
+			Tone:  shared.BadgeWarning,
+		})
+	}
+	if m.bulkVisual {
+		out = append(out, shared.ChromeBadge{
+			Key:   "V-SEL",
+			Value: "on",
+			Tone:  shared.BadgeWarning,
+		})
+	}
 	if m.sortBy != SortNone && m.sortDir != SortOff {
 		out = append(out, shared.ChromeBadge{
 			Key:   "SORT",
@@ -318,7 +356,8 @@ func (m ListModel) StatusBadges() []shared.ChromeBadge {
 // root frame to decide forward-to-screen vs fire-quit-confirm
 // (2026-05-04 nav-stack rewrite).
 func (m ListModel) EscapeWillAct() bool {
-	return m.filtering || m.opened || m.filter != "" || m.detailExtrasFocused || m.detailVisual
+	return m.filtering || m.opened || m.filter != "" || m.detailExtrasFocused ||
+		m.detailVisual || m.bulkVisual || len(m.selected) > 0
 }
 
 // usersSortLabelPlain returns the SORT badge value — column name
@@ -413,11 +452,25 @@ func (m ListModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(fetchUsersCmd(m.deps.Port), m.scheduleRefreshTickCmd())
 	case shared.RefreshScreenMsg:
 		// Issue #192 v0.2.3 — operator-triggered refresh.
+		// MW-8 — operator-visible refresh (`R`, post-action) also
+		// drops the multi-select set. Auto-refresh ticks
+		// (usersRefreshTickMsg) don't hit this branch so a background
+		// tick can't nuke an in-progress selection.
+		m.selected = nil
+		m.bulkVisual = false
+		m.bulkVisualBase = nil
 		if m.deps.Port == nil {
 			return m, nil
 		}
 		m.fetching = true
 		return m, fetchUsersCmd(m.deps.Port)
+	case shared.ClearSelectionMsg:
+		// MW-8 — bulk runner completed; drop selection so the next
+		// keystroke doesn't accidentally hit the just-processed rows.
+		m.selected = nil
+		m.bulkVisual = false
+		m.bulkVisualBase = nil
+		return m, nil
 	case OpenDetailByIDMsg:
 		// #G2 / U7 v0.2.4 — cross-screen drill-down from Group
 		// Detail Members box, Log Detail actor row, etc. Fire a
@@ -769,6 +822,16 @@ func (m ListModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
+	// MW-8 — Esc cancels Visual + drops the multi-select set before
+	// the filter-clear fallback fires. Vim semantics: Esc kicks
+	// visual first, then the residual selection, then the filter.
+	if msg.Type == tea.KeyEsc && (m.bulkVisual || len(m.selected) > 0) {
+		m.bulkVisual = false
+		m.bulkVisualBase = nil
+		m.selected = nil
+		return m, nil
+	}
+
 	// Esc on a list with an active filter clears the filter and
 	// restores the full row set (issue #131). The `/` input is closed
 	// by Enter — at that point m.filtering is false but m.filter still
@@ -778,6 +841,45 @@ func (m ListModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.filter = ""
 		m.cursor = 0
 		m.viewportTop = 0
+		return m, nil
+	}
+
+	// MW-8 — Space toggles selection on the cursor row. Bubbletea
+	// delivers Space as either KeySpace (bare) or KeyRunes[" "]
+	// depending on the terminal; handle both. Toggle is symmetric so
+	// operators can un-mark a row without leaving the list.
+	if msg.Type == tea.KeySpace || (msg.Type == tea.KeyRunes && string(msg.Runes) == " ") {
+		if u := m.cursorUser(); u != nil && u.ID != "" {
+			if m.selected == nil {
+				m.selected = map[string]struct{}{}
+			}
+			if _, on := m.selected[u.ID]; on {
+				delete(m.selected, u.ID)
+			} else {
+				m.selected[u.ID] = struct{}{}
+			}
+		}
+		return m, nil
+	}
+
+	// MW-8 — `V` toggles Vim visual selection. On entry the current
+	// `selected` set is snapshotted so cursor movement recomputes
+	// `selected = base ∪ [anchor, cursor]`. Moving `k` backwards
+	// past the anchor properly shrinks the visual span without also
+	// dropping rows the operator had already pinned with Space.
+	if msg.Type == tea.KeyRunes && string(msg.Runes) == "V" {
+		if m.bulkVisual {
+			m.bulkVisual = false
+			m.bulkVisualBase = nil
+			return m, nil
+		}
+		m.bulkVisual = true
+		m.bulkVisualAnchor = m.cursor
+		m.bulkVisualBase = map[string]struct{}{}
+		for id := range m.selected {
+			m.bulkVisualBase[id] = struct{}{}
+		}
+		m.applyBulkVisualRange()
 		return m, nil
 	}
 
@@ -901,10 +1003,19 @@ func (m ListModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case keys.IDNavDown:
 		m.cursor++
+		if m.bulkVisual {
+			// Clamp before extending so applyBulkVisualRange doesn't
+			// walk off the end of visible().
+			m = m.clampedCursor()
+			m.applyBulkVisualRange()
+		}
 		return m, nil
 	case keys.IDNavUp:
 		if m.cursor > 0 {
 			m.cursor--
+		}
+		if m.bulkVisual {
+			m.applyBulkVisualRange()
 		}
 		return m, nil
 	case keys.IDNavSelect, keys.IDActionDetail:
@@ -912,7 +1023,7 @@ func (m ListModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// Both fetch the full user and surface the detail view; v0.1.1
 		// keeps the routing inside ListModel (Option A) — App Shell-level
 		// OpenResourceMsg routing arrives in v0.2.
-		sel := m.selected()
+		sel := m.cursorRowUser()
 		if sel == nil {
 			return m, nil
 		}
@@ -1031,8 +1142,14 @@ func (m ListModel) View() string {
 	for i := top; i < end; i++ {
 		row := m.renderUsersRow(rows[i], now, tk)
 		prefix := "  "
-		if i == m.cursor {
+		_, marked := m.selected[rows[i].ID]
+		switch {
+		case i == m.cursor:
 			prefix = "▸ "
+		case marked:
+			// MW-8 — pinned row marker. Kept to a 2-cell width so
+			// the column alignment matches the cursor gutter.
+			prefix = "▪ "
 		}
 		// v0.2.3 #193 — per-row "just changed" flash. RowChanged
 		// loses to the cursor tint but beats the abnormal-status
@@ -2228,8 +2345,11 @@ func userChangedInstant(u domain.User) time.Time {
 	return u.Created
 }
 
-// selected returns the currently-highlighted user, if any.
-func (m ListModel) selected() *domain.User {
+// cursorRowUser returns the currently-highlighted user, if any.
+// Renamed from `selected()` (MW-8) — the plural `selected` field on
+// ListModel is the multi-select set, and the old name collided with
+// it. The method still answers "who is the cursor pointing at".
+func (m ListModel) cursorRowUser() *domain.User {
 	vs := m.visible()
 	if m.cursor < 0 || m.cursor >= len(vs) {
 		return nil
@@ -2272,10 +2392,86 @@ func (m ListModel) SelectedUser() (domain.User, bool) {
 			return m.detailUser, true
 		}
 	}
-	if u := m.selected(); u != nil {
+	if u := m.cursorRowUser(); u != nil {
 		return *u, true
 	}
 	return domain.User{}, false
+}
+
+// SelectedIDs returns the explicit multi-select set (MW-8) in
+// fetch-list order so the App Shell can preview logins in the
+// confirm modal without re-sorting. Empty when no rows are pinned.
+//
+// Iterates `m.users` (not `m.visible()`) so a client-side `/`
+// filter doesn't silently drop already-pinned rows from the bulk
+// target set — the operator pinned them explicitly; hiding them
+// from view mustn't erase the intent.
+func (m ListModel) SelectedIDs() []string {
+	if len(m.selected) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(m.selected))
+	for _, u := range m.users {
+		if _, ok := m.selected[u.ID]; ok {
+			out = append(out, u.ID)
+		}
+	}
+	return out
+}
+
+// SelectedUsers is the domain.User counterpart of SelectedIDs — the
+// App Shell reads it to hand full snapshots (login for wording,
+// status for picker gating) to the bulk runner. Iterates `m.users`
+// for the same reason as SelectedIDs: filtered-out pins still count.
+func (m ListModel) SelectedUsers() []domain.User {
+	if len(m.selected) == 0 {
+		return nil
+	}
+	out := make([]domain.User, 0, len(m.selected))
+	for _, u := range m.users {
+		if _, ok := m.selected[u.ID]; ok {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+// applyBulkVisualRange recomputes `selected` as `bulkVisualBase ∪
+// range(anchor, cursor)` inside visible(). Called after every
+// cursor move while bulkVisual is on.
+func (m *ListModel) applyBulkVisualRange() {
+	m.selected = map[string]struct{}{}
+	for id := range m.bulkVisualBase {
+		m.selected[id] = struct{}{}
+	}
+	vis := m.visible()
+	if len(vis) == 0 {
+		return
+	}
+	// Clamp BOTH endpoints into [0, len(vis)-1] BEFORE the swap.
+	// If the swap happens first and only one side is out of range,
+	// we can end up with start > end after the one-sided clamp and
+	// drop the loop entirely (e.g., a background refresh shrinks
+	// the list beneath a stale anchor).
+	start, end := m.bulkVisualAnchor, m.cursor
+	if start < 0 {
+		start = 0
+	}
+	if start >= len(vis) {
+		start = len(vis) - 1
+	}
+	if end < 0 {
+		end = 0
+	}
+	if end >= len(vis) {
+		end = len(vis) - 1
+	}
+	if start > end {
+		start, end = end, start
+	}
+	for i := start; i <= end; i++ {
+		m.selected[vis[i].ID] = struct{}{}
+	}
 }
 
 // userTrackedEqual reports whether two user snapshots match on every
@@ -2393,7 +2589,7 @@ func (m ListModel) cursorUser() *domain.User {
 		u := m.detailUser
 		return &u
 	}
-	return m.selected()
+	return m.cursorRowUser()
 }
 
 // openLogsForCmd asks the App Shell to switch to Logs and pre-fill

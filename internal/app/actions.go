@@ -6,6 +6,9 @@ package app
 
 import (
 	"context"
+	"strconv"
+	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -16,10 +19,24 @@ import (
 // for the currently-selected user. Falls back to a transient toast
 // when no Users target is available (e.g., the operator fired the
 // command from a non-Users screen).
+//
+// MW-8 — when the active screen publishes a non-empty
+// SelectedUsers() (multi-select set), the confirm targets that
+// entire set. Otherwise falls back to the single-user cursor row
+// via SelectedUserStater.
 func (m Model) openActionConfirm(kind UserActionKind) (tea.Model, tea.Cmd) {
 	child, ok := m.screens[m.active]
 	if !ok {
 		return m, toastCmdInfo("no active screen")
+	}
+	if bs, ok := child.(BulkSelectedUsersStater); ok {
+		if users := bs.SelectedUsers(); len(users) > 0 {
+			m.pendingBulkAction = pendingBulkUserAction{Kind: kind, Users: users}
+			m.pendingAction = pendingUserAction{}
+			m.pendingRule = pendingRuleAction{}
+			m.overlay = OverlayActionConfirm
+			return m, nil
+		}
 	}
 	stater, ok := child.(SelectedUserStater)
 	if !ok {
@@ -30,6 +47,7 @@ func (m Model) openActionConfirm(kind UserActionKind) (tea.Model, tea.Cmd) {
 		return m, toastCmdInfo("no user selected")
 	}
 	m.pendingAction = pendingUserAction{Kind: kind, User: user}
+	m.pendingBulkAction = pendingBulkUserAction{}
 	m.pendingRule = pendingRuleAction{}
 	m.overlay = OverlayActionConfirm
 	return m, nil
@@ -213,6 +231,106 @@ func runUserActionCmd(port domain.UsersPort, action pendingUserAction) tea.Cmd {
 		}
 		return nil
 	}
+}
+
+// bulkSleep is overridable so tests can run the bulk runner without
+// waiting on the real 50ms per step. Defaults to time.Sleep.
+var bulkSleep = time.Sleep
+
+// SetBulkSleepForTests overrides the inter-step sleep. Tests call it
+// with a no-op to keep runs sub-millisecond; production keeps the
+// 50ms throttle that spaces port calls.
+func SetBulkSleepForTests(f func(time.Duration)) { bulkSleep = f }
+
+// bulkUserCompletedMsg is the internal signal fired at the end of a
+// bulk run. Handled by the App Shell as: emit summary toast +
+// broadcast shared.ClearSelectionMsg via tea.Batch (which drops the
+// active list's pinned rows).
+type bulkUserCompletedMsg struct {
+	summary string
+}
+
+// runBulkUserActionCmd dispatches an entire pendingBulkUserAction
+// against the UsersPort — one port call per user with a 50 ms sleep
+// in between so a bulk deactivate on N users hits the API at a
+// steady pace rather than a spike (MW-8). Errors are counted and
+// rolled up into the summary — one failure doesn't abort the loop
+// (unlike single-user runUserActionCmd which surfaces a red toast).
+//
+// Returns a single Cmd that runs the loop synchronously inside its
+// own goroutine (Bubbletea drains Cmds off the main loop). The
+// summary lands as a bulkUserCompletedMsg the App Shell expands into
+// toast + selection clear.
+func runBulkUserActionCmd(port domain.UsersPort, action pendingBulkUserAction) tea.Cmd {
+	if port == nil {
+		return toastCmdInfo("UsersPort not wired — action skipped")
+	}
+	total := len(action.Users)
+	if total == 0 {
+		return nil
+	}
+	return func() tea.Msg {
+		label := userActionLabel(action.Kind)
+		ctx := context.Background()
+		var ok, failed int
+		var failedLogins []string
+		for i, u := range action.Users {
+			if i > 0 {
+				bulkSleep(50 * time.Millisecond)
+			}
+			if err := runSingleUserAction(ctx, port, action.Kind, u.ID); err != nil {
+				failed++
+				// Fall back to the user ID when the profile has no
+				// login — SCIM-provisioned edge cases surface bare
+				// IDs and blank names should never mean "empty".
+				login := u.Profile.Login
+				if login == "" {
+					login = u.ID
+				}
+				failedLogins = append(failedLogins, login)
+			} else {
+				ok++
+			}
+		}
+		var summary string
+		if failed == 0 {
+			summary = label + " completed for " + strconv.Itoa(ok) + " users"
+		} else {
+			summary = label + " completed · " + strconv.Itoa(ok) + " ok, " +
+				strconv.Itoa(failed) + " failed (" +
+				strings.Join(failedLogins, ", ") + ")"
+		}
+		return bulkUserCompletedMsg{summary: summary}
+	}
+}
+
+// runSingleUserAction is the shared per-user dispatcher used by both
+// the single-user runUserActionCmd path and the bulk runner. Any
+// lifecycle Kind that reaches the UsersPort has its route here so
+// the two paths can't drift.
+func runSingleUserAction(ctx context.Context, port domain.UsersPort, kind UserActionKind, id string) error {
+	switch kind {
+	case UserActionResetPassword:
+		_, err := port.ResetPassword(ctx, id, true)
+		return err
+	case UserActionUnlock:
+		return port.Unlock(ctx, id)
+	case UserActionResetFactors:
+		return port.ResetFactors(ctx, id)
+	case UserActionActivate:
+		return port.Activate(ctx, id, true)
+	case UserActionDeactivate:
+		return port.Deactivate(ctx, id, false)
+	case UserActionExpirePassword:
+		return port.ExpirePassword(ctx, id)
+	case UserActionDelete:
+		return port.Delete(ctx, id)
+	case UserActionSuspend:
+		return port.Suspend(ctx, id)
+	case UserActionUnsuspend:
+		return port.Unsuspend(ctx, id)
+	}
+	return nil
 }
 
 // runRuleActionCmd dispatches the active pendingRule against the
