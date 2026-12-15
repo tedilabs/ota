@@ -29,6 +29,12 @@ type WireInput struct {
 	TokenEnv   string
 	Debug      bool
 	PollSec    int
+	// RefreshSec, when >= 0, overrides both cfg.Refresh.DefaultSeconds
+	// and cfg.Refresh.LogsSeconds. Sourced from `-r`/`--refresh`
+	// (k9s-style). A negative value (the flag default -1) falls through
+	// to config; 0 explicitly disables auto-refresh; positive values
+	// below 500ms are clamped up to the 500ms floor.
+	RefreshSec float64
 }
 
 // Wire is the single explicit dependency-assembly point. It loads config,
@@ -126,10 +132,8 @@ func Wire(ctx context.Context, in WireInput) (app.Model, config.Config, error) {
 		APITokensPort:            oktaClient.APITokens(),
 		AdministratorsPort:       oktaClient.Administrators(),
 		APIRecorder:              apiRecorder,
-		LogsRefreshInterval: time.Duration(cfg.Refresh.LogsSeconds) *
-			time.Second,
-		DefaultRefreshInterval: time.Duration(cfg.Refresh.DefaultSeconds) *
-			time.Second,
+		LogsRefreshInterval:    resolveLogsRefreshInterval(cfg.Refresh, in.RefreshSec),
+		DefaultRefreshInterval: resolveDefaultRefreshInterval(cfg.Refresh, in.RefreshSec),
 		// v0.2.2 #190 — kick the status.okta.com probe by default;
 		// override via cfg.OktaStatusEndpoint when self-hosted Okta
 		// orgs run a different statuspage (rare).
@@ -179,6 +183,52 @@ func pickProfile(cfg config.Config, override string) (string, config.Profile, er
 		return "", config.Profile{}, errors.New("ota: no profile available — configure one in ~/.config/ota/config.yaml or set OKTA_ORG_URL")
 	}
 	return "", config.Profile{}, errors.New("ota: multiple profiles configured — pass --profile <name>")
+}
+
+// refreshFloor bounds how tight a CLI-provided interval can be. Sub-500ms
+// polling risks self-inflicted 429s and burns operator terminals for no
+// observable benefit; k9s and friends pick a similar floor.
+const refreshFloor = 500 * time.Millisecond
+
+// resolveRefreshOverride translates a CLI-provided override into a Duration
+// according to the shared semantics (negative = no override; 0 = explicit
+// disable; positive with a 500ms floor). Returns (duration, true) when the
+// CLI value governs, or (0, false) when the caller should defer to config.
+func resolveRefreshOverride(overrideSec float64) (time.Duration, bool) {
+	if overrideSec < 0 {
+		return 0, false
+	}
+	if overrideSec == 0 {
+		return 0, true
+	}
+	d := time.Duration(overrideSec * float64(time.Second))
+	if d < refreshFloor {
+		d = refreshFloor
+	}
+	return d, true
+}
+
+// resolveDefaultRefreshInterval picks the cadence for non-Logs lists. A
+// non-negative CLI override wins over config: 0 explicitly disables
+// auto-refresh; positive values are clamped up to a 500ms floor. A
+// negative override (the flag default -1) means "use config" and
+// cfg.DefaultSeconds applies.
+func resolveDefaultRefreshInterval(cfg config.RefreshConfig, overrideSec float64) time.Duration {
+	if d, ok := resolveRefreshOverride(overrideSec); ok {
+		return d
+	}
+	return time.Duration(cfg.DefaultSeconds) * time.Second
+}
+
+// resolveLogsRefreshInterval picks the cadence for the Logs tail. Same
+// override semantics as resolveDefaultRefreshInterval. `-r` overrides
+// both surfaces until a distinct `--logs-refresh` (or config) knob
+// exists.
+func resolveLogsRefreshInterval(cfg config.RefreshConfig, overrideSec float64) time.Duration {
+	if d, ok := resolveRefreshOverride(overrideSec); ok {
+		return d
+	}
+	return time.Duration(cfg.LogsSeconds) * time.Second
 }
 
 func defaultDebugLogPath() (string, error) {

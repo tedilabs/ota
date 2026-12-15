@@ -58,6 +58,13 @@ func run(args []string, stdout, stderr *os.File) int {
 		showVersion = fs.Bool("version", false, "print version and exit")
 		checkMode   = fs.Bool("check", false, "probe Okta API once and print a plain-text diagnostic (no TUI)")
 	)
+	// -r / --refresh: k9s-style refresh cadence in seconds. Overrides both
+	// Deps.DefaultRefreshInterval and Deps.LogsRefreshInterval when >= 0.
+	// Negative (default -1) falls through to cfg.Refresh; 0 explicitly
+	// disables auto-refresh; positive values below 500ms are clamped up.
+	var refreshSec float64
+	fs.Float64Var(&refreshSec, "r", -1, "list auto-refresh interval in seconds (overrides config; 0 = disable, -1 = use config)")
+	fs.Float64Var(&refreshSec, "refresh", -1, "list auto-refresh interval in seconds (overrides config; 0 = disable, -1 = use config)")
 	if err := fs.Parse(args); err != nil {
 		// flag.ErrHelp is not an error — user asked for help.
 		if errors.Is(err, flag.ErrHelp) {
@@ -83,6 +90,7 @@ func run(args []string, stdout, stderr *os.File) int {
 			TokenEnv:   *tokenEnv,
 			Debug:      *debugMode,
 			PollSec:    *pollSec,
+			RefreshSec: refreshSec,
 		}, stdout, stderr)
 	}
 
@@ -103,6 +111,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		TokenEnv:   *tokenEnv,
 		Debug:      *debugMode,
 		PollSec:    *pollSec,
+		RefreshSec: refreshSec,
 	})
 
 	var rootModel tea.Model = wireModel
