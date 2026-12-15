@@ -50,11 +50,25 @@ type Tokens struct {
 	RowChanged lipgloss.Style
 }
 
+// monochromeEnabled caches the NO_COLOR env-var lookup so ActiveTokens()
+// (called on every View() render) doesn't syscall. Refresh via
+// RefreshMonochromeEnabledForTest from tests that mutate NO_COLOR.
+var monochromeEnabled = os.Getenv("NO_COLOR") != ""
+
 // MonochromeEnabled reports whether ota should render without colour. Set by
 // the standard NO_COLOR environment variable (PRD §6.4 / TUI_DESIGN §6.2).
 // Callers typically branch on this when choosing a token set at startup.
+// The value is captured at package init; tests that mutate NO_COLOR at
+// runtime must call RefreshMonochromeEnabledForTest to observe the change.
 func MonochromeEnabled() bool {
-	return os.Getenv("NO_COLOR") != ""
+	return monochromeEnabled
+}
+
+// RefreshMonochromeEnabledForTest re-reads NO_COLOR into the cached
+// flag. Intended only for tests that call t.Setenv("NO_COLOR", ...) —
+// production code doesn't mutate NO_COLOR at runtime.
+func RefreshMonochromeEnabledForTest() {
+	monochromeEnabled = os.Getenv("NO_COLOR") != ""
 }
 
 // ThemeName classifies the active token set. Issue #U12 v0.2.5 — adds

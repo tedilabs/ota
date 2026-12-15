@@ -1,0 +1,24 @@
+# Light theme — inverse of dark for white-background terminals. Reproduces
+# the historical shared.Light() palette so existing snapshots stay stable.
+name: light
+tones:
+  bg:           {bg: "#fdf6e3"}
+  fg:           {fg: "#1c2733"}
+  muted:        {fg: "#6c7a89"}
+  header:       {fg: "#1f6f8b", bold: true}
+  accent:       {fg: "#1f6f8b"}
+  primary:      {fg: "#214b73"}
+  success:      {fg: "#3f7d3f"}
+  warning:      {fg: "#a17317"}
+  danger:       {fg: "#a8323a", bold: true}
+  info:         {fg: "#1f6f8b"}
+  magenta:      {fg: "#7a3a76"}
+  badge_sys:    {fg: "#1c2733", bg: "#d3d8dc"}
+  badge_rule:   {fg: "#ffffff", bg: "#3f7d3f"}
+  badge_large:  {fg: "#ffffff", bg: "#a17317"}
+  badge_unmask: {fg: "#ffffff", bg: "#a8323a", bold: true}
+  row_cursor:   {fg: "#214b73", bg: "#cfe1f0", bold: true}
+  row_danger:   {fg: "#5a1d22", bg: "#f9d3d6"}
+  row_warning:  {fg: "#5b4111", bg: "#f5e7c1"}
+  row_muted:    {fg: "#6c7a89", bg: "#e6e9ec"}
+  row_changed:  {fg: "#1f4f5b", bg: "#cfe6e9"}

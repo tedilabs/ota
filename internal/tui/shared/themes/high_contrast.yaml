@@ -1,0 +1,26 @@
+# High-contrast theme — pure black/white palette that leans on SGR
+# attributes (bold / reverse / underline) for role recognition so it
+# renders legibly under NO_COLOR too. Every role stays distinct via
+# attribute shape rather than hue.
+name: high-contrast
+tones:
+  bg:           {bg: "#000000"}
+  fg:           {fg: "#ffffff"}
+  muted:        {fg: "#ffffff", faint: true}
+  header:       {fg: "#ffffff", bold: true}
+  accent:       {fg: "#ffffff", bold: true, underline: true}
+  primary:      {fg: "#ffffff", underline: true}
+  success:      {fg: "#ffffff", bold: true}
+  warning:      {fg: "#ffffff", bold: true, underline: true}
+  danger:       {fg: "#ffffff", bold: true, reverse: true}
+  info:         {fg: "#ffffff", underline: true}
+  magenta:      {fg: "#ffffff", bold: true}
+  badge_sys:    {fg: "#000000", bg: "#ffffff"}
+  badge_rule:   {fg: "#000000", bg: "#ffffff", bold: true}
+  badge_large:  {fg: "#000000", bg: "#ffffff", underline: true}
+  badge_unmask: {fg: "#000000", bg: "#ffffff", bold: true, reverse: true}
+  row_cursor:   {fg: "#000000", bg: "#ffffff", bold: true}
+  row_danger:   {fg: "#ffffff", bold: true, underline: true}
+  row_warning:  {fg: "#ffffff", bold: true}
+  row_muted:    {fg: "#ffffff", faint: true}
+  row_changed:  {fg: "#ffffff", underline: true}

@@ -867,10 +867,7 @@ func countInvalid(rules []domain.GroupRule) int {
 
 // activeTokens picks the token set per NO_COLOR.
 func activeTokens() shared.Tokens {
-	if shared.MonochromeEnabled() {
-		return shared.Monochrome()
-	}
-	return shared.Dark()
+	return shared.ActiveTokens()
 }
 
 // now returns the injected clock or wall time.

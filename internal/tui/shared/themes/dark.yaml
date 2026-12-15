@@ -1,0 +1,25 @@
+# Default dark theme — reproduces the historical shared.Dark() palette
+# so existing snapshots/goldens stay bit-for-bit identical when
+# --theme=dark is selected.
+name: dark
+tones:
+  bg:           {bg: "#0b0f14"}
+  fg:           {fg: "#d8dee9"}
+  muted:        {fg: "#5c6a7a"}
+  header:       {fg: "#88c0d0", bold: true}
+  accent:       {fg: "#81a1c1"}
+  primary:      {fg: "#5e81ac"}
+  success:      {fg: "#a3be8c"}
+  warning:      {fg: "#ebcb8b"}
+  danger:       {fg: "#bf616a", bold: true}
+  info:         {fg: "#88c0d0"}
+  magenta:      {fg: "#b48ead"}
+  badge_sys:    {fg: "#d8dee9", bg: "#4c566a"}
+  badge_rule:   {fg: "#000000", bg: "#a3be8c"}
+  badge_large:  {fg: "#000000", bg: "#ebcb8b"}
+  badge_unmask: {fg: "#ffffff", bg: "#bf616a", bold: true}
+  row_cursor:   {fg: "#88c0d0", bg: "#2e3440", bold: true}
+  row_danger:   {fg: "#f0d4d6", bg: "#4c1f21"}
+  row_warning:  {fg: "#f5e7c1", bg: "#4a3a17"}
+  row_muted:    {fg: "#7a8290", bg: "#2a2f38"}
+  row_changed:  {fg: "#d4ecf0", bg: "#1f3d4c"}

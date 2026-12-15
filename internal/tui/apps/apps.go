@@ -721,10 +721,7 @@ func (m ListModel) observedColumnWidths() []int {
 }
 
 func activeTokens() shared.Tokens {
-	if shared.MonochromeEnabled() {
-		return shared.Monochrome()
-	}
-	return shared.Dark()
+	return shared.ActiveTokens()
 }
 
 // --- Detail ------------------------------------------------------------------

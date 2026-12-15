@@ -28,6 +28,7 @@
 │   :apilog                                                │
 │   :tz                                                    │
 │   :debug                                                 │
+│   :theme                                                 │
 │   :help                                                  │
 │   :quit                                                  │
 │                                                          │

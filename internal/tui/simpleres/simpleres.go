@@ -629,7 +629,7 @@ func (m Model[T]) CursorItem() T {
 // activeTokens picks the token set per the active theme. Routed
 // through PickTheme so monochrome / light / high-contrast all work.
 func activeTokens() shared.Tokens {
-	return shared.PickTheme(shared.ResolveTheme(""))
+	return shared.ActiveTokens()
 }
 
 // formatTimeRel formats a time as a relative duration ("2h ago"),
